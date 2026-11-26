@@ -1,250 +1,188 @@
-@extends('chart')
-@extends('main') <!-- Assurez-vous d'ajuster le nom du layout selon votre configuration -->
+@extends('layouts.cem')
+
+@section('title', 'Statistiques des crédits')
+@section('subtitle', $annee ? 'Année ' . $annee : 'Toutes les années · graphique sur les 12 derniers mois')
+
+@section('actions')
+    <form method="GET" action="{{ route('client.statistique') }}">
+        <select name="annee" class="form-select form-select-sm" onchange="this.form.submit()" aria-label="Année">
+            <option value="">Toutes les années</option>
+            @foreach ($annees as $a)
+                <option value="{{ $a }}" @selected($annee == $a)>{{ $a }}</option>
+            @endforeach
+        </select>
+    </form>
+@endsection
 
 @section('content')
-@extends('logout')
-
-<head>
-</head>
-
-<section class="main-content" style="font-family: Alatsi, sans-serif;">
-<nav class="navbar navbar-expand-lg navbar-light bg-light">
-        <div class="container">
-            <h1 class="navbar-brand display-6 fw-bold">Tableau de bord des crédits</h1>
-            <div class="collapse navbar-collapse justify-content-end" id="navbarNav">
-                <ul class="navbar-nav">
-                    <li class="nav-item">
-                        <p class="nav-link">Nombre total de crédit: {{ $totalCredits }}</p>
-                    </li>
-                </ul>
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-xl-3">
+            <div class="card stat-card">
+                <span class="stat-icon blue"><i class="fas fa-file-invoice-dollar"></i></span>
+                <div><div class="stat-label">Crédits accordés</div><div class="stat-value">{{ $totalCredits }}</div></div>
             </div>
         </div>
-    </nav>
-    <br>
-        <div class="container text-end">
-        <form action="{{ route('client.search') }}" method="post">
-        @csrf
-            <div class="row">
-                <div class="col-md-3"></div>
-                <div class="col-md-3 text-end"><input type="text" class="form-control" name="annee_mois" pattern="(\d{4}-\d{2})" placeholder="Credit par mois"></div>
-                <div class="col-md-3 text-end"><input type="date" class="form-control" name="annee_mois_jours" pattern="(\d{4}-\d{2}-\d{2})" placeholder="YYYY-MM ou YYYY-MM-DD"></div>
-                <div class="col-md-3 text-start">
-                <button class="btn btn-primary" type="submit" style="background: rgb(255,255,255);border-radius: 48px;color: rgb(0,0,0);box-shadow: 0px 0px rgb(255,255,255);border-width: 0px;border-color: var(--bs-white);">
-                <svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icon-tabler-search">
-                            <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
-                            <circle cx="10" cy="10" r="7"></circle>
-                            <line x1="21" y1="21" x2="15" y2="15"></line>
-                        </svg></button></div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="card stat-card">
+                <span class="stat-icon amber"><i class="fas fa-coins"></i></span>
+                <div class="min-w-0"><div class="stat-label">Montant total</div><div class="stat-value fs-5 text-truncate">@ar($totalMontant)</div></div>
             </div>
+        </div>
+        @foreach ($parType->take(2) as $t)
+            <div class="col-sm-6 col-xl-3">
+                <div class="card stat-card">
+                    <span class="stat-icon {{ $loop->first ? '' : 'green' }}"><i class="fas fa-tag"></i></span>
+                    <div class="min-w-0"><div class="stat-label">{{ $t['type'] }}</div>
+                        <div class="stat-value">{{ $t['nombre'] }} <span class="fs-6 text-muted fw-normal">· {{ $totalCredits ? round($t['nombre'] / $totalCredits * 100) : 0 }} %</span></div>
+                    </div>
+                </div>
+            </div>
+        @endforeach
+    </div>
+
+    <div class="row g-4 mb-4">
+        <div class="col-xl-8">
+            <div class="card h-100">
+                <div class="card-header">Nouveaux crédits par mois</div>
+                <div class="card-body"><div style="height: 320px"><canvas id="graphMensuel" aria-label="Nombre de crédits par mois" role="img"></canvas></div></div>
+            </div>
+        </div>
+        <div class="col-xl-4">
+            <div class="card h-100">
+                <div class="card-header">Répartition par type</div>
+                <div class="card-body">
+                    @if ($totalCredits)
+                        <div style="height: 260px"><canvas id="graphTypes" aria-label="Répartition des crédits par type" role="img"></canvas></div>
+                    @else
+                        <div class="empty-state">Aucune donnée.</div>
+                    @endif
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-header">Par type de crédit</div>
+                <div class="table-responsive">
+                    <table class="table table-app">
+                        <thead><tr><th>Crédit</th><th class="text-end">Nombre</th><th class="text-end">Montant total</th></tr></thead>
+                        <tbody>
+                        @forelse ($parType as $t)
+                            <tr><td>{{ $t['type'] }}</td><td class="text-end">{{ $t['nombre'] }}</td><td class="text-end text-nowrap">@ar($t['montant'])</td></tr>
+                        @empty
+                            <tr><td colspan="3" class="text-muted text-center">Aucune donnée.</td></tr>
+                        @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-header">Par année</div>
+                <div class="table-responsive">
+                    <table class="table table-app">
+                        <thead><tr><th>Année</th><th class="text-end">Nombre</th><th class="text-end">Montant total</th></tr></thead>
+                        <tbody>
+                        @forelse ($parAnnee as $a)
+                            <tr @class(['table-active' => $annee == $a['annee']])>
+                                <td><a href="{{ route('client.statistique', ['annee' => $a['annee']]) }}">{{ $a['annee'] }}</a></td>
+                                <td class="text-end">{{ $a['nombre'] }}</td>
+                                <td class="text-end text-nowrap">@ar($a['montant'])</td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="3" class="text-muted text-center">Aucune donnée.</td></tr>
+                        @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">Rechercher les crédits accordés sur une période</div>
+        <div class="card-body">
+            <form method="GET" action="{{ route('client.search') }}" class="row g-3 align-items-end">
+                <div class="col-sm-6 col-lg-3">
+                    <label class="form-label" for="annee_mois">Un mois</label>
+                    <input type="month" class="form-control" id="annee_mois" name="annee_mois" value="{{ request('annee_mois') }}">
+                </div>
+                <div class="col-sm-6 col-lg-3">
+                    <label class="form-label" for="annee_mois_jours">Ou un jour</label>
+                    <input type="date" class="form-control" id="annee_mois_jours" name="annee_mois_jours" value="{{ request('annee_mois_jours') }}">
+                </div>
+                <div class="col-sm-6 col-lg-2">
+                    <label class="form-label" for="date_debut">Ou du</label>
+                    <input type="date" class="form-control" id="date_debut" name="date_debut" value="{{ request('date_debut') }}">
+                </div>
+                <div class="col-sm-6 col-lg-2">
+                    <label class="form-label" for="date_fin">au</label>
+                    <input type="date" class="form-control" id="date_fin" name="date_fin" value="{{ request('date_fin') }}">
+                </div>
+                <div class="col-lg-2">
+                    <button class="btn btn-cem w-100" type="submit"><i class="fas fa-search me-1"></i>Rechercher</button>
+                </div>
             </form>
         </div>
-        @if(isset($clients) && $clients->count() > 0)
-        
-            <div class="container">
-                <div class="row">
-                    <div class="col">
-                        
-                        <h3 class="text-center" style="font-weight: bold;">Résultats de la recherche :</h3>
-                        <div class="table-responsive">
-                            <table class="table">
-                                <thead>
-                                    <tr>
-                                        <th>ID-client</th>
-                                        <th>Num-Compte</th>
-                                        <th>Date début échéance</th>
-                                        <th>Nom prénom</th>
-                                        <th>Adresse</th>
-                                        <th>Montant demandé</th>
-                                        <th>Montant accordé</th>
-                                        <th>Mensualité</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach($clients as $client)
-                                    <tr>
-                                        <td>{{ $client->id_client }}</td>
-                                        <td>{{ $client->numero_compte }}</td>
-                                        <td>{{ $client->date_debut_echeance }}</td>
-                                        <td>{{ $client->nom_prenom_titulaire }}</td>
-                                        <td>{{ $client->adresse_contact_titulaire }}</td>
-                                        <td>{{ $client->montant_demande }}</td>
-                                        <td>{{ $client->montant }}</td>
-                                    </tr>
-                                    @endforeach
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            @else
-            @endif
-            <div class="container" style="perspective: 1000px;">
-    <div class="row">
-        <!-- Graphique à gauche -->
-        <div class="col-md-6" style="transform-style: preserve-3d;">
-            <div class="row">
-                <div class="col-md-12">
-                    <canvas id="graph1" style="width: 100%; height: 400px;"></canvas>
-                </div>
-            </div>
-        </div>
-
-        <!-- Tableau des crédits à droite -->
-        <div class="col-md-6" style="transform-style: preserve-3d;">
-            <div class="row">
-                <div class="col-md-12">
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-striped">
-                            <thead style="background-color: #f5f5f5;">
-                                <tr>
-                                    <th style="padding: 10px;">Crédit</th>
-                                    <th style="padding: 10px;">Nombre total de crédits</th>
-                                    <th style="padding: 10px;">Montant total</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach($uniqueCredits as $credit)
-                                <tr>
-                                    <td>{{ $credit->credit }}</td>
-                                    <td>{{ $totalCreditsPerCredit[$credit->credit] }}</td>
-                                    <td>{{ $totalMontantPerCredit[$credit->credit] }}</td>
-                                </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-
-            <div class="row">
-                <div class="col-md-12">
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-striped">
-                            <thead style="background-color: #f5f5f5;">
-                                <tr>
-                                    <th style="padding: 10px;">Année</th>
-                                    <th style="padding: 10px;">Nombre total de crédits</th>
-                                    <th style="padding: 10px;">Montant total</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach($uniqueCreditsYear as $credit)
-                                <tr>
-                                    <td>{{ $credit->year }}</td>
-                                    <td>{{ $totalCreditsPerCredits[$credit->year] }}</td>
-                                    <td>{{ $totalMontantPerCredits[$credit->year] }}</td>
-                                </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Diagramme à droite des tableaux -->
-            <div class="row">
-                <div class="col-md-12">
-                    <div class="card shadow mb-4" style="border-radius: 10px;">
-                        <div class="card-header d-flex justify-content-between align-items-center" style="background-color: #f5f5f5;">
-                            <h6 class="text-primary fw-bold m-0">Diagramme</h6>
-                        </div>
-                        <div class="card-body">
-                            <div class="chart-area">
-                                <!-- Diagramme Doughnut -->
-                                <canvas data-bss-chart='{
-                                    "type": "doughnut",
-                                    "data": {
-                                        "labels": ["Safidy", "Avotra"],
-                                        "datasets": [{
-                                            "label": "",
-                                            "backgroundColor": ["rgb(183,31,31)", "rgba(78, 115, 223, 1)"],
-                                            "borderColor": ["rgb(183,31,31)", "rgba(78, 115, 223, 1)"],
-                                            "data": [{{ $totalCreditsAvotra }}, {{ $totalCreditsSafidy }}]
-                                        }]
-                                    },
-                                    "options": {
-                                        "maintainAspectRatio": false,
-                                        "legend": {
-                                            "display": false,
-                                            "labels": {
-                                                "fontStyle": "normal"
-                                            }
-                                        },
-                                        "title": {
-                                            "fontStyle": "normal"
-                                        }
-                                    }
-                                }'></canvas>
-                            </div>
-                            <div class="text-center small mt-4">
-                                <!-- Légende du diagramme -->
-                                <span class="me-2" style="color: rgb(183,31,31);"><i class="fas fa-circle" style="border-color: rgb(183,31,31);"></i>&nbsp;Safidy</span>
-                                <span class="me-2" style="color: rgba(78, 115, 223, 1);">&nbsp;<i class="fas fa-circle" style="color: rgba(78, 115, 223, 1);"></i>Avotra</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
     </div>
-</div>
-
-
-
-
-        <div class="container py-5 " style="display: none;">
-        <div class="row">
-            <div class="col">
-                <h3 class="text-center" style="font-weight: bold;">Clients classés par semaine</h3>
-                @foreach($clientsParJour as $semaine => $clients)
-                <div class="card mb-3">
-                    <div class="card-header">
-                        Semaine {{ $semaine }}
-                    </div>
-                    <div class="card-body">
-                        <div class="table-responsive">
-                            <table class="table">
-                                <thead>
-                                    <tr>
-                                        <th>ID-client</th>
-                                        <th>Num-Compte</th>
-                                        <th>Date début échéance</th>
-                                        <th>Nom prénom</th>
-                                        <th>Adresse</th>
-                                        <th>Montant demandé</th>
-                                        <th>Montant accordé</th>
-                                        <th>Mensualité</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach($clients as $client)
-                                    
-                                    <tr>
-                                        <td>{{ $client->id_client }}</td>
-                                        <td>{{ $client->numero_compte }}</td>
-                                        <td>{{ $client->date_debut_echeance }}</td>
-                                        <td>{{ $client->nom_prenom_titulaire }}</td>
-                                        <td>{{ $client->adresse_titulaire }}</td>
-                                        <td>{{ $client->montant_demande }}</td>
-                                        <td>{{ $client->montant }}</td>
-                                        <td>{{ $client->mensualite }}</td>
-                                    </tr>
-                                    @endforeach
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-                @endforeach
-            </div>
-        </div>
-    </div>
-        
-    </body>
-    
-
-    
-    </section>
-    
 @endsection
+
+@push('scripts')
+<script src="{{ asset('assets/js/chart.min.js') }}"></script>
+<script>
+(function () {
+    var palette = ['#e50006', '#1a56db', '#15803d', '#b45309', '#7c3aed', '#0e7490'];
+    var g = @json($graphique);
+
+    var mensuel = document.getElementById('graphMensuel');
+    if (mensuel) {
+        new Chart(mensuel, {
+            type: 'bar',
+            data: {
+                labels: g.labels,
+                datasets: g.series.map(function (s, i) {
+                    return { label: s.label, data: s.data, backgroundColor: palette[i % palette.length], borderWidth: 0 };
+                })
+            },
+            options: {
+                maintainAspectRatio: false,
+                legend: { position: 'bottom' },
+                tooltips: {
+                    mode: 'index', intersect: false,
+                    callbacks: {
+                        footer: function (items) {
+                            var m = g.montants[items[0].index] || 0;
+                            return 'Montant : ' + m.toLocaleString('fr-FR', { minimumFractionDigits: 2 }) + ' Ar';
+                        }
+                    }
+                },
+                scales: {
+                    xAxes: [{ stacked: true, gridLines: { display: false } }],
+                    yAxes: [{ stacked: true, ticks: { beginAtZero: true, precision: 0 } }]
+                }
+            }
+        });
+    }
+
+    var types = document.getElementById('graphTypes');
+    if (types) {
+        var parType = @json($parType);
+        new Chart(types, {
+            type: 'doughnut',
+            data: {
+                labels: parType.map(function (t) { return t.type; }),
+                datasets: [{
+                    data: parType.map(function (t) { return t.nombre; }),
+                    backgroundColor: parType.map(function (t, i) { return palette[i % palette.length]; }),
+                    borderWidth: 2
+                }]
+            },
+            options: { maintainAspectRatio: false, legend: { position: 'bottom' }, cutoutPercentage: 60 }
+        });
+    }
+})();
+</script>
+@endpush

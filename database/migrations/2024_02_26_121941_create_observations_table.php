@@ -16,10 +16,10 @@ return new class extends Migration
             $table->unsignedBigInteger('client_id');
             $table->foreign('client_id')->references('id')->on('clients')->onDelete('cascade');
             $table->date('date_observation');
-            $table->integer('pourcentage_penalisation');
-            $table->integer('penalisation');
+            $table->decimal('pourcentage_penalisation', 10, 2)->default(0);
+            $table->decimal('penalisation', 15, 2)->default(0);
             $table->string('situation');
-            $table->string('nb_retard');
+            $table->integer('nb_retard')->default(0);
             $table->timestamps();
         });
     }

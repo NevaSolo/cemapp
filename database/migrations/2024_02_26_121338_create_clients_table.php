@@ -23,12 +23,12 @@ return new class extends Migration
             $table->string('credit');
             $table->string('nom_prenom_caution');
             $table->string('adresse_caution');
-            $table->string('lien');
+            $table->string('lien')->nullable();
             $table->float('montant_demande')->nullable();
             $table->float('montant_accorde')->nullable();
             $table->float('montant')->nullable();
             $table->float('mensualite')->nullable();
-            $table->integer('mois')->nullable();
+            $table->float('mois')->nullable(); // mensualité de base (sans pénalité)
             $table->date('date_fin_echeance');
             $table->integer('duree');
             $table->string('etat')->nullable();
@@ -40,6 +40,7 @@ return new class extends Migration
             $table->string('anciennete')->nullable();
             $table->string('encours')->nullable();
             $table->float('penalisation')->nullable();
+            $table->date('derniere_penalisation')->nullable();
             $table->timestamps();
         });
     }

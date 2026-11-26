@@ -15,8 +15,8 @@ return new class extends Migration
             $table->id();
             $table->unsignedBigInteger('client_id');
             $table->date('month_date');
-            $table->integer('duree');
-            $table->string('situation');
+            $table->integer('duree')->nullable();
+            $table->string('situation')->default('rien');
             $table->timestamps();
 
             $table->foreign('client_id')->references('id')->on('clients')->onDelete('cascade');

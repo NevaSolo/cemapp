@@ -1,134 +1,97 @@
-<!-- resources/views/client/index.blade.php -->
+@extends('layouts.cem')
 
-@extends('main') 
-<!-- Assurez-vous d'ajuster le nom du layout selon votre configuration -->
-@extends('fin')
-@extends('logout')
+@section('title', 'Fin de terme')
+@section('subtitle', 'Clients ayant terminé de rembourser leur crédit')
+
 @section('content')
-<style>
-    @keyframes pulse {
-        0% {
-            transform: scale(1);
-        }
-        50% {
-            transform: scale(1.1);
-        }
-        100% {
-            transform: scale(1);
-        }
-    }
-
-    .btn-danger:hover {
-        animation: pulse 0.5s infinite;
-    }
-     #confirmation-overlay {
-    display: none;
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background-color: rgba(0, 0, 0, 0.5); /* Couleur de fond semi-transparente */
-    z-index: 999; /* Assure que l'overlay est au-dessus de tout le contenu */
-}
-
-#confirmation-dialog {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    background-color: white;
-    padding: 20px;
-    border-radius: 5px;
-    text-align: center;
-}
-#confirmation-dialog p {
-    margin-bottom: 20px;
-}
-
-.buttons-container {
-    display: flex;
-    justify-content: center;
-}
-
-.btn {
-    padding: 10px 20px;
-    margin: 0 10px;
-    border: none;
-    border-radius: 5px;
-    cursor: pointer;
-    font-size: 16px;
-    font-weight: bold;
-}
-
-.confirm-btn {
-    background-color: #4CAF50;
-    color: white;
-}
-
-.cancel-btn {
-    background-color: #f44336;
-    color: white;
-}
-.soft-font {
-            font-family: 'Open Sans', sans-serif; /* Adjust the font family as needed */
-            font-weight: 300; /* Adjust the font weight for a lighter appearance */
-            font-size: 14px; /* Adjust the font size as needed */
-        }
-</style>
-<div class="main-content">
-<div id="confirmation-overlay">
-    <div id="confirmation-dialog">
-        <p>Êtes-vous sûr de vouloir supprimer cet élément ?</p>
-        <button id="confirm-delete" class="btn confirm-btn">Confirmer</button>
-        <button id="cancel-delete" class="btn cancel-btn">Annuler</button>
+<div class="card">
+    <div class="card-header d-flex flex-wrap align-items-center gap-2">
+        <span class="me-auto">{{ $finTermes->total() }} crédit(s) terminé(s)</span>
+        <form class="d-flex gap-2" method="GET" action="{{ route('clients.fin') }}" role="search">
+            <input type="search" name="search" value="{{ $recherche }}" class="form-control form-control-sm" style="min-width: 220px"
+                   placeholder="ID client, IDP, compte, nom…" aria-label="Rechercher">
+            <button class="btn btn-sm btn-cem" type="submit"><i class="fas fa-search"></i><span class="visually-hidden">Rechercher</span></button>
+            @if ($recherche)
+                <a href="{{ route('clients.fin') }}" class="btn btn-sm btn-light" title="Effacer"><i class="fas fa-times"></i></a>
+            @endif
+        </form>
     </div>
-</div>
-<div class="container soft-font">
-    @foreach($finTermes as $finTerme)
-    <div class="row mb-4 border p-4" style="box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);">
-        <div class="col-md-12">
-            <form action="{{ route('delete.fin', $finTerme->id) }}" method="post">
-                @csrf
-                @method('DELETE')
-                <button class="btn btn-sm btn-danger float-end" style="background:rgb(183,31,31);border-radius: 10px; transition: background-color 0.3s;">
-    <i class="far fa-trash-alt"></i> Supprimer
-</button>
-            </form>
+
+    @if ($finTermes->isEmpty())
+        <div class="empty-state"><i class="fas fa-calendar-check d-block"></i>{{ $recherche ? 'Aucun résultat pour cette recherche.' : 'Aucun crédit terminé pour le moment.' }}</div>
+    @else
+        <div class="table-responsive">
+            <table class="table table-app table-hover">
+                <thead>
+                <tr>
+                    <th>Client</th>
+                    <th>Crédit</th>
+                    <th class="text-end">Montant accordé</th>
+                    <th class="text-end">Mensualité</th>
+                    <th>Période</th>
+                    <th>Caution</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach ($finTermes as $f)
+                    <tr>
+                        <td>
+                            <div class="fw-semibold">{{ $f->nom_prenom_titulaire }}</div>
+                            <div class="small text-muted">{{ $f->id_client }} · IDP {{ $f->idp ?: '—' }} · Cpte {{ $f->numero_compte }}</div>
+                        </td>
+                        <td>{{ $f->credit }}</td>
+                        <td class="text-end text-nowrap">@ar($f->montant_accorde ?: $f->montant)</td>
+                        <td class="text-end text-nowrap">@ar($f->mensualite)</td>
+                        <td class="text-nowrap">@datefr($f->date_debut_echeance) → @datefr($f->date_fin_echeance)<div class="small text-muted">{{ $f->duree }} mois</div></td>
+                        <td><div>{{ $f->nom_prenom_caution }}</div><div class="small text-muted">{{ $f->lien }}</div></td>
+                        <td class="text-end text-nowrap">
+                            <button class="btn btn-sm btn-light btn-icon" type="button" data-bs-toggle="collapse" data-bs-target="#fin-{{ $f->id }}" title="Détails"><i class="fas fa-chevron-down"></i></button>
+                            <form class="d-inline" method="POST" action="{{ route('delete.fin', $f->id) }}"
+                                  data-confirm="Supprimer la fiche « fin de terme » de {{ $f->nom_prenom_titulaire }} ?" data-confirm-ok="Supprimer">
+                                @csrf
+                                @method('DELETE')
+                                <button class="btn btn-sm btn-light btn-icon text-danger" type="submit" title="Supprimer"><i class="far fa-trash-alt"></i></button>
+                            </form>
+                        </td>
+                    </tr>
+                    <tr class="collapse" id="fin-{{ $f->id }}">
+                        <td colspan="7" class="bg-light">
+                            <div class="row g-4 py-2">
+                                <div class="col-md-4">
+                                    <dl class="kv">
+                                        <dt>Date de naissance</dt><dd>@datefr($f->date_naissance)</dd>
+                                        <dt>Adresse</dt><dd>{{ $f->adresse_titulaire }}</dd>
+                                        <dt>Profession</dt><dd>{{ $f->profession ?: '—' }}</dd>
+                                        <dt>Entreprise</dt><dd>{{ $f->entreprise ?: '—' }}</dd>
+                                        <dt>Statut</dt><dd>{{ $f->statut ?: '—' }}</dd>
+                                    </dl>
+                                </div>
+                                <div class="col-md-4">
+                                    <dl class="kv">
+                                        <dt>Montant demandé</dt><dd>@ar($f->montant_demande)</dd>
+                                        <dt>Crédit en cours ailleurs</dt><dd>{{ $f->encours ?: '—' }}</dd>
+                                        <dt>Ancienneté</dt><dd>{{ $f->anciennete ?: '—' }}</dd>
+                                    </dl>
+                                </div>
+                                <div class="col-md-4">
+                                    <dl class="kv">
+                                        <dt>Adresse caution</dt><dd>{{ $f->adresse_caution }}</dd>
+                                        <dt>Garantie</dt><dd>{{ $f->garantie ?: '—' }}</dd>
+                                        <dt>État</dt><dd>{{ $f->etat ?: '—' }}</dd>
+                                        <dt>Détail</dt><dd>{{ $f->detail ?: '—' }}</dd>
+                                    </dl>
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
         </div>
-        <div class="col-md-12 client-container" style="font-family: Alatsi, sans-serif;">
-            <ul class="list-group list-group-flush">
-                <li class="list-group-item"><strong>ID client:</strong> {{ $finTerme->id_client }}</li>
-                <li class="list-group-item"><strong>IDP:</strong> {{ $finTerme->idp }}</li>
-                <li class="list-group-item"><strong>Numéro de compte:</strong> {{ $finTerme->numero_compte }}</li>
-                <li class="list-group-item"><strong>Nom et prénom titulaire:</strong> {{ $finTerme->nom_prenom_titulaire }}</li>
-                <li class="list-group-item"><strong>Adresse et contact titulaire:</strong> {{ $finTerme->adresse_titulaire }}</li>
-                <li class="list-group-item"><strong>Date de naissance:</strong> {{ $finTerme->date_naissance }}</li>
-                <li class="list-group-item"><strong>Nom et prénom caution:</strong> {{ $finTerme->nom_prenom_caution }}</li>
-                <li class="list-group-item"><strong>Adresse et contact caution:</strong> {{ $finTerme->adresse_caution }}</li>
-                <li class="list-group-item"><strong>Lien avec le débiteur:</strong> {{ $finTerme->lien }}</li>
-                <li class="list-group-item"><strong>Crédit:</strong> {{ $finTerme->credit }}</li>
-                <li class="list-group-item"><strong>Montant demandé:</strong> {{ $finTerme->montant_demande }}</li>
-                <li class="list-group-item"><strong>Montant accordé:</strong> {{ $finTerme->montant_accorde }}</li>
-                <li class="list-group-item"><strong>Mensualité:</strong> {{ $finTerme->mensualite }}</li>
-                <li class="list-group-item"><strong>Date de début d'échéance:</strong> {{ $finTerme->date_debut_echeance }}</li>
-                <li class="list-group-item"><strong>Date de fin d'échéance:</strong> {{ $finTerme->date_fin_echeance }}</li>
-                <li class="list-group-item"><strong>Durée:</strong> {{ $finTerme->duree }}</li>
-                <li class="list-group-item"><strong>Profession:</strong> {{ $finTerme->profession }}</li>
-                <li class="list-group-item"><strong>Entreprise:</strong> {{ $finTerme->entreprise }}</li>
-                <li class="list-group-item"><strong>Statut:</strong> {{ $finTerme->statut }}</li>
-                <li class="list-group-item"><strong>Credit en cours:</strong> {{ $finTerme->encours }}</li>
-                <li class="list-group-item"><strong>Garantie:</strong> {{ $finTerme->garantie }}</li>
-                <li class="list-group-item"><strong>État:</strong> {{ $finTerme->etat }}</li>
-                <li class="list-group-item"><strong>Détail de la garantie:</strong> {{ $finTerme->detail }}</li>
-            </ul>
-        </div>
-    </div>
-    @endforeach
+        @if ($finTermes->hasPages())
+            <div class="card-body border-top">{{ $finTermes->links() }}</div>
+        @endif
+    @endif
 </div>
-
-
-
-<script src="{{ asset('assets/js/anticiper.js') }}"></script>
-<script src="{{ asset('assets/js/calendrier.js') }}"></script>
 @endsection

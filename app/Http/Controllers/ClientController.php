@@ -2,1240 +2,423 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Schema;
-use Carbon\Carbon;
-use App\Models\Client;
 use App\Models\AncienClient;
-use App\Models\Observation;
+use App\Models\Client;
 use App\Models\Date;
-use App\Models\FinTerme;
-use Illuminate\Support\Facades\DB;
+use App\Models\Observation;
+use App\Services\CreditService;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class ClientController extends Controller
 {
-    
-public function createForm()
-{
-    // Récupérer tous les clients
-    $clients = Client::all();
+    /** Nombre maximum de jours dans le passé pour la date de début d'un nouveau crédit. */
+    private const JOURS_MAX_ANTERIORITE = 62;
 
-    // Récupérer la date d'aujourd'hui
-    $aujourdhui = now()->toDateString();
+    public function __construct(private CreditService $credits)
+    {
+    }
 
-    // Récupérer la date d'hier
-    $hier = now()->subDay()->toDateString();
+    /* =====================================================================
+     |  Crédits en cours (tableau de bord)
+     * ===================================================================== */
 
-    // Compter le nombre de jours antérieurs
-    $nbJoursAnterieurs = now()->diffInDays($hier);
+    public function createForm(Request $request)
+    {
+        // Les pénalités ne sont appliquées qu'une fois par jour et par client (idempotent)
+        $this->credits->appliquerPenalites();
 
-    // Parcourir tous les clients pour traiter les impayés
-    foreach ($clients as $client) {
-        // Vérifier si une date similaire existe déjà pour ce client avec la situation "Impayer" pour aujourd'hui
-        $existingImpayment = Date::where('client_id', $client->id)
-                                 ->where('situation', 'Impayer')
-                                 ->where('month_date', $aujourdhui)
-                                 ->exists();
+        $aujourdhui = Carbon::today();
+        $recherche = $request->input('search');
+        $typeCredit = $request->input('credit');
 
-        // Si une impayé similaire existe déjà, passer au client suivant
-        if ($existingImpayment) {
-            continue;
-        }
+        $clients = Client::with(['dates' => fn ($q) => $q->where('situation', CreditService::SITUATION_A_PAYER)->orderBy('month_date')])
+            ->recherche($recherche)
+            ->when($typeCredit, fn ($q) => $q->where('credit', $typeCredit))
+            ->orderBy('nom_prenom_titulaire')
+            ->paginate(25)
+            ->withQueryString();
 
-        // Récupérer les entrées dans la table Date avec la situation "rien" pour ce client_id
-        $datesRien = Date::where('client_id', $client->id)
-                          ->where('situation', 'rien')
-                          ->get();
-        
+        $echeancesDuJour = Date::with('client')
+            ->where('situation', CreditService::SITUATION_A_PAYER)
+            ->whereDate('month_date', $aujourdhui)
+            ->get();
 
+        $echeancesEnRetard = Date::with('client')
+            ->where('situation', CreditService::SITUATION_A_PAYER)
+            ->whereDate('month_date', '<', $aujourdhui)
+            ->orderBy('month_date')
+            ->get();
 
-    foreach ($datesRien as $dateRien) {
-    // Vérifier si la date de l'entrée est antérieure à la date actuelle
-    if ($dateRien->month_date < now()->toDateString()) {
-        // Incrémenter le compteur de dates antérieures
-        // Calculer le nombre de jours entre la date antérieure et la date actuelle
-        $nbJoursAnterieurs = now()->diffInDays($dateRien->month_date);
-        
-        // Mettre à jour le champ observation de la table ancien client
-        $ancienClient = AncienClient::where('id_client',$client->id_client)
-                                ->WhereYear('date_debut_echeance','=',now()->format('Y'))
-                                ->first();
-        if ($ancienClient) {
-            $ancienClient->update(['observation' => 'Impayer']);
-        }
-        
-        // Ajouter un dd pour afficher la date antérieure
-        //dd('Date antérieure trouvée :', $nbJoursAnterieurs);
-        $pourcentagePenalisation = $client->penalisation;
-        // Calculer la pénalisation
-        $penalisation = $client->mensualite * ($pourcentagePenalisation / 100 * $nbJoursAnterieurs);
-        $mensualite = $client->mensualite + $penalisation;
-        $montantAccorde = $client->montant_accorde + $penalisation;
-    
-        // Mettre à jour le client avec le nouveau montant accordé et la nouvelle mensualité
-        $client->update(['montant_accorde' => $montantAccorde, 'mensualite' => $mensualite]);
-    
-        // Ajouter une observation indiquant le paiement non effectué
-        $observationData = [
-            'client_id' => $client->id,
-            'date_observation' => now()->toDateString(),
-            'pourcentage_penalisation' => $pourcentagePenalisation * $nbJoursAnterieurs, // Calculer le pourcentage de pénalisation en fonction du nombre de dates antérieures
-            'penalisation' => $penalisation,
-            'situation' => 'impayer',
-            'nb_retard'=> $nbJoursAnterieurs,
+        $stats = [
+            'clients' => Client::count(),
+            'aujourdhui' => $echeancesDuJour->count(),
+            'retard' => $echeancesEnRetard->pluck('client_id')->unique()->count(),
+            'reste' => Client::sum('montant_accorde'),
         ];
-        Observation::create($observationData);
-    
-        // Créer une nouvelle entrée dans la table Date avec la situation "Impayer" et la date d'aujourd'hui
-        Date::create([
-            'client_id' => $client->id,
-            'month_date' => now()->toDateString(),
-            'duree' => null,
-            'situation' => 'Impayer',
-            ]);
-    
-        // Ajouter les dates du client à la variable $client
-        $client->dates = $datesRien;
-    }
-    
-    }
- }
- 
 
+        $typesCredit = Client::query()->distinct()->orderBy('credit')->pluck('credit');
 
-    // Récupérer les données pour la date d'aujourd'hui
-    $donneesAujourdhui = Date::where('month_date', $aujourdhui)->get();
-
-    // Récupérer les données pour la date d'hier
-    $donneesHier = Date::where('month_date', $hier)->get();
-
-    // Message de succès
-    $successMessage = '';
-
-    // Vérifier s'il existe des impayés pour aujourd'hui
-    if ($donneesAujourdhui->isNotEmpty()) {
-        $successMessage = 'Impayé(s) traité(s) avec succès pour aujourd\'hui.';
-    }
-    
-    // Obtenez la date d'aujourd'hui
-    $today = Carbon::today();
-
-    // Comptez les dates qui correspondent à la date d'aujourd'hui
-    $notificationCount = Date::where('month_date', $today)->count();
-    // Passer les données récupérées à la vue avec le message de succès
-    return view('client.create', compact('clients', 'donneesAujourdhui', 'donneesHier', 'successMessage','nbJoursAnterieurs','notificationCount'));
-}
-public function vueAncien()
-{
-    // Récupérer tous les clients
-    $ancienClient = AncienClient::all();
-
-    return view('client.ancien', compact('ancienClient'));
-}
-public function ancienRegister()
-{
-    return view('client.ancienRegister');
-}
-
-public function modifier(Request $request, $id)
-{
-    // Valider les données du formulaire
-    $request->validate([
-        'id_client' => 'required',
-        'numero_compte' => 'required',
-        'idp' => 'required',
-        'date_debut_echeance' => 'required|date',
-        'nom_prenom_titulaire' => 'required',
-        'adresse_titulaire' => 'required',
-        'credit' => 'required',
-        'nom_prenom_caution' => 'required',
-        'adresse_caution' => 'required',
-        'montant_demande' => 'required|numeric',
-        'montant_accorde' => 'required|numeric',
-        'mensualite' => 'required|numeric',
-        'duree' => 'required|numeric',
-    ]);
-
-    // Trouver le client à modifier
-    $client = Client::findOrFail($id);
-
-    // Récupérer les données du client avant la modification
-    $ancienClientData = $client->toArray();
-    $date = $client->toArray();
-    $observation = $client->toArray();
-
-    // Ajouter la logique pour calculer la date de fin d'échéance
-    $dateDebutEcheance = $request->input('date_debut_echeance');
-    $dureeEnMois = $request->input('duree');
-    $montantAccorde = $request->input('montant_accorde');
-    $mensualite = $request->input('mensualite');
-    
-    $dateFinEcheance = \Carbon\Carbon::parse($dateDebutEcheance)->addMonths($dureeEnMois)->toDateString();
-
-    // Mettre à jour les données du client avec les données du formulaire
-    $client->update([
-        'id_client' => $request->id_client,
-        'numero_compte' => $request->numero_compte,
-        'idp' => $request->idp,
-        'date_debut_echeance' => $dateDebutEcheance,
-        'nom_prenom_titulaire' => $request->nom_prenom_titulaire,
-        'adresse_titulaire' => $request->adresse_titulaire,
-        'date_naissance'=> $request->date_naissance,
-        'credit' => $request->credit,
-        'nom_prenom_caution' => $request->nom_prenom_caution,
-        'adresse_caution' => $request->adresse_caution,
-        'lien'=>$request->lien,
-        'montant_demande' => $request->montant_demande,
-        'montant_accorde' => $montantAccorde,
-        'mensualite' => $mensualite,
-        'duree' => $request->duree,
-        'date_fin_echeance' => $dateFinEcheance,
-        'etat' => $request->etat,
-        'garantie' => $request->garantie,
-        'detail'=>$request->detail,
-        'profession'=>$request->profession,
-        'statut'=>$request->statut,
-        'entreprise'=>$request->entreprise,
-        'anciennete'=>$request->anciennete,
-        'encours'=>$request->encours,
-        'penalisation'=>$request->penalisation,
-    ]);
-
-    // Mettre à jour l'entrée correspondante dans la table AncienClient
-    AncienClient::where('id_client', $client->id)->update($ancienClientData);
-
-    // Mettre à jour l'entrée correspondante dans la table Date
-    Date::where('client_id', $client->id)->delete(); // Supprimer les anciennes dates
-
-    // Créer de nouvelles dates en utilisant la même logique que la fonction createDatesForClient
-    $dateActuelle = Carbon::parse($dateDebutEcheance);
-    for ($i = 1; $i <= $dureeEnMois; $i++) {
-        $date = $dateActuelle->copy()->addMonths($i);
-        $date->day = min($date->daysInMonth, $dateActuelle->day); // Maintenir le jour dans la même semaine du mois
-        Date::create([
-            'client_id' => $client->id,
-            'month_date' => $date->toDateString(),
-            'duree' => $i,
-            'situation' => 'rien', // À mettre à jour selon vos besoins
-        ]);
+        return view('client.create', compact(
+            'clients', 'echeancesDuJour', 'echeancesEnRetard', 'stats', 'recherche', 'typeCredit', 'typesCredit'
+        ));
     }
 
-    // Mettre à jour l'entrée correspondante dans la table Observation
-    Observation::where('client_id', $client->id)->update([
-        'date_observation' => now()->toDateString(),
-        // Ajouter d'autres champs à mettre à jour selon vos besoins
-    ]);
+    /** Ancienne URL de recherche : redirige vers le tableau de bord filtré. */
+    public function filtrage(Request $request)
+    {
+        return redirect()->route('client.create', $request->only('search', 'credit'));
+    }
 
-    return redirect()->route('client.create')->with('success', 'Client modifié avec succès.');
-}
+    public function choiseSafidy()
+    {
+        return view('client.form', ['client' => new Client(['credit' => 'Safidy']), 'type' => 'Safidy']);
+    }
 
+    public function choiseAvotra()
+    {
+        return view('client.form', ['client' => new Client(['credit' => 'Avotra']), 'type' => 'Avotra']);
+    }
 
-public function edit($id)
-{
-        // Trouver le client à modifier
+    public function addClient(Request $request)
+    {
+        $data = $request->validate($this->regles(nouveau: true), $this->messages(), $this->attributs());
+
+        $client = DB::transaction(function () use ($data) {
+            $data['date_fin_echeance'] = CreditService::dateFinEcheance($data['date_debut_echeance'], $data['duree']);
+            $data['montant'] = $data['montant_accorde'];   // montant accordé d'origine
+            $data['mois'] = $data['mensualite'];           // mensualité de base (sans pénalité)
+
+            $client = Client::create($data);
+            $this->credits->creerEcheances($client);
+
+            // Historique ("Ancien client")
+            AncienClient::create(array_merge($client->only([
+                'id_client', 'numero_compte', 'idp', 'date_debut_echeance', 'nom_prenom_titulaire',
+                'adresse_titulaire', 'date_naissance', 'credit', 'nom_prenom_caution', 'adresse_caution', 'lien',
+                'montant_demande', 'montant_accorde', 'montant', 'mensualite', 'date_fin_echeance', 'duree', 'etat',
+                'garantie', 'detail', 'profession', 'statut', 'entreprise', 'anciennete', 'encours', 'penalisation',
+            ]), ['observation' => 'En cours']));
+
+            return $client;
+        });
+
+        return redirect()->route('client.create')
+            ->with('success', "Client {$client->nom_prenom_titulaire} ajouté avec succès ({$client->duree} échéances créées).");
+    }
+
+    public function edit($id)
+    {
         $client = Client::findOrFail($id);
 
-        // Retourner la vue avec les données du client
-        return view('client.edit', compact('client'));
-}
-
-
-public function addClient(Request $request)
-{
-        // Valider le formulaire
-        $request->validate([
-            'id_client' => 'required',
-            'numero_compte' => 'required',
-            'idp' => 'required',
-            'date_debut_echeance' => 'required|date',
-            'nom_prenom_titulaire' => 'required',
-            'adresse_titulaire' => 'required',
-            'credit'=>'required',
-            'nom_prenom_caution' => 'required',
-            'adresse_caution' => 'required',
-            'montant_demande' => 'required|numeric',
-            'montant_accorde' => 'required|numeric',
-            'mensualite' => 'required|numeric',
-            'duree' => 'required|numeric',
-            'profession'=>'required',
-            'anciennete'=>'required',
-            'penalisation'=>'required|numeric',
-        ]);
-
-        // Ajouter la logique pour calculer la date de fin d'échéance
-        $dateDebutEcheance = $request->input('date_debut_echeance');
-        $dureeEnMois = $request->input('duree');
-        $montantAccorde = $request->input('montant_accorde');
-        $mensualite = $request -> input('mensualite');
-        
-        $dateFinEcheance = \Carbon\Carbon::parse($dateDebutEcheance)->addMonths($dureeEnMois)->toDateString();
-         // Créer le client en utilisant les données du formulaire
-        $clientData = $request->all();
-        $clientData['date_fin_echeance'] = $dateFinEcheance;
-        $clientData['montant'] = $montantAccorde;
-        $clientData['mois']= $mensualite;
-
-        $clients = Client::create($clientData);
-        $this->createDatesForClient($clients);
-
-        AncienClient::create([
-            'id_client' => $clients->id_client,
-            'numero_compte' => $clients->numero_compte,
-            'idp' => $clients->idp,
-            'date_debut_echeance' => $clients->date_debut_echeance,
-            'nom_prenom_titulaire' => $clients->nom_prenom_titulaire,
-            'adresse_titulaire' => $clients->adresse_titulaire,
-            'date_naissance'=> $clients->date_naissance,
-            'credit'=> $clients->credit,
-            'nom_prenom_caution' => $clients->nom_prenom_caution,
-            'adresse_caution' => $clients->adresse_caution,
-            'montant_demande' => $clients->montant_demande,
-            'montant' => $clients->montant,
-            'date_fin_echeance'=> $clients->date_fin_echeance,
-            'mensualite' => $clients->mois,
-            'duree' => $clients->duree,
-            'etat'=>$clients->etat,
-            'garantie'=>$clients->garantie,
-            'detail'=>$clients->detail,
-            'profession'=>$clients->profession,
-            'statut'=>$clients->statut,
-            'entreprise'=>$clients->entreprise,
-            'anciennete'=>$clients->anciennete,
-            'encours'=>$clients->encours,
-            'lien'=>$clients->lien,
-            
-        ]);
-        return redirect()->route('client.create')->with('success', 'Client ajouté avec succès');
-}
-
-public function addClientAncien(Request $request)
-{
-        // Valider le formulaire
-        $request->validate([
-            'id_client' => 'required',
-            'numero_compte' => 'required',
-            'date_debut_echeance' => 'required|date',
-            'nom_prenom_titulaire' => 'required',
-            'adresse_titulaire' => 'required',
-            'credit'=> 'required',
-            'nom_prenom_caution' => 'required',
-            'adresse_caution' => 'required',
-            'montant' => 'required|numeric',
-            'date_fin_echeance'=> 'required|date',
-            'mensualite' => 'required|numeric',
-            'duree' => 'required',
-        ]);
-
-        // Créer un nouvel enregistrement dans la table AncienClient avec les données du formulaire
-        AncienClient::create($request->all());
-
-        // Rediriger l'utilisateur ou effectuer d'autres actions en fonction de vos besoins
-        return redirect()->route('client.ancien')->with('success', 'Client ajouté avec succès');
-}
-    
-    
-public function anticiper($id)
-{
-    // Sélectionnez le client correspondant à l'ID
-    $client = Client::findOrFail($id);
-    //selectionner la ancien client correspondant a l'ID
-    $ancienClient = AncienClient::where('id_client',$client->id_client)
-                                ->WhereYear('date_debut_echeance','=',now()->format('Y'))
-                                ->first();
-
-    // Vérifiez si une observation existe déjà pour ce client avec la situation "Anticiper"
-    $observationExist = Observation::where('client_id', $client->id)
-                                    ->where('situation', 'Anticiper')
-                                    ->exists();
-
-    // Si une observation existe déjà avec la situation "Anticiper", redirigez avec un message d'erreur
-    if ($observationExist) {
-        return redirect()->route('client.create')->with('success', 'Ce client a déjà été anticipé');
+        return view('client.form', ['client' => $client, 'type' => $client->credit]);
     }
 
-    // Calculer la pénalisation
-    $peno = $client->montant_accorde * 0.0117;
-    $penalisation = $client->montant_accorde + $peno;
-
-    // Remplissez les champs de l'observation avec les données du client
-    $observationData = [
-        'client_id' => $client->id,
-        'date_observation' => now()->toDateString(), // Date d'observation actuelle
-        'pourcentage_penalisation' => 1.17,
-        'penalisation' => $penalisation,
-        'situation' => 'Anticiper',
-    ];
-
-    // Créez l'observation
-    $observation = Observation::create($observationData);
-
-    // Créez une entrée dans la table Date avec les données fournies
-    $dateData = [
-        'client_id' => $client->id,
-        'month_date' => now()->toDateString(), // Date d'observation actuelle
-        'duree' => null,
-        'situation' => 'Anticiper',
-    ];
-
-    // Créez l'entrée dans la table Date
-    $dateEntry = Date::create($dateData);
-
-    // Supprimer les dates après la situation "Anticiper" pour ce client
-    Date::where('client_id', $client->id)
-            ->where('month_date', '>', now()->toDateString())
-            ->delete();
-
-    // Mettez à jour le montant accordé du client avec la valeur de la pénalisation
-    
-    if($ancienClient){
-        $ancienClient->update(['observation' => 'Anticiper']);
-    }
-    $client->update(['montant_accorde' => $penalisation]);
-
-    // Redirigez vers la page où vous pouvez voir l'observation ou effectuer d'autres actions
-    return redirect()->route('client.create')->with('success', 'Observation anticipée avec succès');
-}
-
-
-
-public function filtrage(Request $request)
-{
-        // Récupérer la date d'aujourd'hui
-    $aujourdhui = now()->toDateString();
-
-    // Récupérer la date d'hier
-    $hier = now()->subDay()->toDateString();
-    // Récupérer les données pour la date d'aujourd'hui
-    $donneesAujourdhui = Date::where('month_date', $aujourdhui)->get();
-
-    // Récupérer les données pour la date d'hier
-    $donneesHier = Date::where('month_date', $hier)->get();
-    // Valider la requête
-    $request->validate([
-        'search' => 'required',
-    ]);
-
-    // Récupérer le terme de recherche
-    $searchTerm = $request->input('search');
-
-    // Rechercher les clients correspondant à l'ID client ou à l'IDP
-    $clients = Client::where('id_client', $searchTerm)
-                    ->orWhere('idp', $searchTerm)
-                    ->orWhere('numero_compte', $searchTerm)
-                    ->orWhere('credit', $searchTerm)
-                    ->orWhere('nom_prenom_titulaire', $searchTerm)
-                    ->orWhere('date_naissance', $searchTerm)
-                    ->get();
-    // Passer les données récupérées à la vue
-    return view('client.create', compact('clients', 'donneesAujourdhui', 'donneesHier'));
-}
-
-    
-
-public function update($id)
-{
-    // Sélectionner le client correspondant à l'ID
-    $client = Client::findOrFail($id);
-
-    // Rechercher la date correspondante au client avec la situation "rien"
-    $date = Date::where('client_id', $id)
-            ->where('situation', 'rien')
-            ->whereYear('month_date','=', now()->format('Y'))
-            ->orderBy('month_date', 'asc')
-            ->first();
-    // Rechercher la date correspondante au client avec la situation "rien"
-    $impayer = Date::where('client_id', $id)
-            ->where('situation', 'impayer')
-            ->whereMonth('month_date', '<=', now()->month)
-            ->first();
-            
-    
-    // Rechercher la date correspondante au client pour le mois actuel
-    $currentDate = Date::where('client_id', $id)
-                    ->whereYear('month_date','=', now()->format('Y'))
-                    ->orderBy('month_date', 'asc')
-                    ->first();
-    
-
-    // Vérifier si une date correspondante au mois actuel existe
-    if ($currentDate) {
-        // Déduire le montant de la mensualité du montant accordé
-        $penalisation = $client->mensualite;
-        $montantAccorde = $client->montant_accorde - $penalisation;
-
-        // Mettre à jour le client avec le nouveau montant accordé
-        $client->update(['montant_accorde' => $montantAccorde]);
-
-        // Ajouter une observation indiquant qu'un mois a été payé
-        $observationData = [
-            'client_id' => $client->id,
-            'date_observation' => now()->toDateString(),
-            'pourcentage_penalisation' => 0,
-            'penalisation' => 0,
-            'situation' => 'Payement effectuer',
-        ];
-
-        $observation = Observation::create($observationData);
-        
-            $currentDate->delete();
-        
-        // Vérifier si une date correspondante a été trouvée et la supprimer si elle existe
-            if ($date) {
-                $date->delete();
-            }
-            if($impayer){
-                $impayer->delete();
-            }
-            $this->verifierSituationClient();
-
-        // Rediriger avec un message de succès
-        return redirect()->route('client.create')->with('success', 'Mise à jour effectuée avec succès. '.$client->nom_prenom_titulaire.' a payé sa mensualité.');
-    } else {
-        // Rediriger avec un message d'erreur si aucune date correspondante n'est trouvée pour le mois actuel
-        return redirect()->route('client.create')->with('error', 'Aucune date correspondante trouvée pour effectuer le paiement d\'un mois.');
-    }
-}
-
-    
-
-private function createDatesForClient(Client $client)
-{
-    // Obtenez la durée du client
-    $duree = $client->duree;
-
-    // Obtenez la date de fin d'échéance
-    $endDate = \Carbon\Carbon::parse($client->date_fin_echeance);
-
-    // Créez les dates en fonction de la durée
-    for ($i = 0; $i < $duree; $i++) {
-        $monthDate = $endDate->copy()->subMonths($i);
-
-        // Créez une date associée au client
-        $client->dates()->create([
-            'month_date' => $monthDate,
-            'duree' => $duree,
-        ]);
-    }
-}
-
-
-
-public function impayer($id)
-{
-    // Sélectionner le client correspondant à l'ID
-    $client = Client::findOrFail($id);
-
-    // Calculer la pénalisation
-    $pourcentagePenalisation = 1.5;
-    $penalisation = $client->montant_accorde * ($pourcentagePenalisation / 100);
-    $mensualite = $client->mensualite + $penalisation;
-    $montantAccorde = $client->montant_accorde + $penalisation;
-
-     // Mettre à jour le client avec le nouveau montant accordé
-     $client->update(['montant_accorde' => $montantAccorde]);
-     // Mettre à jour le client avec le nouveau montant accordé
-     $client->update(['mensualite' => $mensualite]);
-
-    // Ajouter une observation indiquant le paiement non effectué
-    $observationData = [
-        'client_id' => $client->id,
-        'date_observation' => now()->toDateString(),
-        'pourcentage_penalisation' => $pourcentagePenalisation,
-        'penalisation' => $penalisation,
-        'situation' => 'impayer',
-    ];
-    // Créez une entrée dans la table Date avec les données fournies
-    $dateData = [
-        'client_id' => $client->id,
-        'month_date' => now()->toDateString(), // Date d'observation actuelle
-        'duree' => null,
-        'situation' => 'Impayer',
-    ];
-
-    $observation = Observation::create($observationData);
-    
-    // Créez l'entrée dans la table Date
-    $dateEntry = Date::create($dateData);
-
-    // Vous pouvez également ajouter des validations et des messages ici
-    return redirect()->route('client.create')->with('success', 'Paiement non effectué pour '.$client->nom_prenom_titulaire.' Pénalisation ajoutée.');
-}
-
-public function showObservations($id)
-{
+    public function modifier(Request $request, $id)
+    {
         $client = Client::findOrFail($id);
-        return view('client.observations', ['client' => $client]);
-}
+        $data = $request->validate($this->regles(nouveau: false, ignorerId: $client->id), $this->messages(), $this->attributs());
 
+        DB::transaction(function () use ($client, $data) {
+            $historique = $this->credits->historique($client);
 
-public function checkPaymentStatus($clientId)
-{
-    // Sélectionner le client correspondant à l'ID
-    $client = Client::findOrFail($clientId);
+            $ancienDebut = Carbon::parse($client->date_debut_echeance)->toDateString();
+            $ancienneDuree = (int) $client->duree;
+            $ancienMontant = (float) $client->montant;
+            $ancienneBase = (float) ($client->mois ?: $client->mensualite);
 
-    // Récupérer la dernière date stockée dans la table dates pour ce client
-    $lastDate = Date::where('client_id', $clientId)->latest('month_date')->first();
+            // Les champs du formulaire "Montant accordé" et "Mensualité" sont les valeurs d'origine :
+            // on répercute la différence sur le reste à payer et la mensualité courante (pénalités conservées).
+            $nouveauMontant = (float) $data['montant_accorde'];
+            $nouvelleBase = (float) $data['mensualite'];
+            $data['montant'] = $nouveauMontant;
+            $data['montant_accorde'] = max(0, (float) $client->montant_accorde + ($nouveauMontant - $ancienMontant));
+            $data['mois'] = $nouvelleBase;
+            $data['mensualite'] = (float) $client->mensualite + ($nouvelleBase - $ancienneBase);
+            $data['date_fin_echeance'] = CreditService::dateFinEcheance($data['date_debut_echeance'], $data['duree']);
 
-    // Vérifier si la date est renseignée
-    if (!$lastDate) {
-        return redirect()->route('client.create')->with('warning', 'Aucune date enregistrée pour ce client.');
+            $client->update($data);
+
+            // Échéancier : régénéré seulement si la date de début ou la durée change,
+            // en conservant le nombre d'échéances déjà payées.
+            if ($ancienDebut !== $data['date_debut_echeance'] || $ancienneDuree !== (int) $data['duree']) {
+                $restantes = $client->dates()->where('situation', CreditService::SITUATION_A_PAYER)->count();
+                $payees = max(0, $ancienneDuree - $restantes);
+                $client->dates()->delete();
+                $this->credits->creerEcheances($client, $payees);
+            }
+
+            $historique?->update(array_merge($client->only([
+                'id_client', 'numero_compte', 'idp', 'date_debut_echeance', 'nom_prenom_titulaire',
+                'adresse_titulaire', 'date_naissance', 'credit', 'nom_prenom_caution', 'adresse_caution', 'lien',
+                'montant_demande', 'montant', 'date_fin_echeance', 'duree', 'etat', 'garantie', 'detail',
+                'profession', 'statut', 'entreprise', 'anciennete', 'encours', 'penalisation',
+            ]), ['montant_accorde' => $client->montant, 'mensualite' => $client->mois]));
+        });
+
+        return redirect()->route('client.create')->with('success', 'Client modifié avec succès.');
     }
 
-    // Vérifier si la mensualité a été payée pour la dernière date
-    $paymentStatus = DB::table('observations')
-        ->where('client_id', $clientId)
-        ->where('date_observation', $lastDate->month_date)
-        ->exists();
+    public function deleteClient($id)
+    {
+        $client = Client::findOrFail($id);
+        $nom = $client->nom_prenom_titulaire;
+        $client->delete(); // échéances et observations supprimées en cascade
 
-    if ($paymentStatus) {
-        return redirect()->route('client.create')->with('success', 'La mensualité a été payée.');
-    } else {
-        $message = 'Le bouton "1 mois payé" n\'a pas été cliqué ou la mensualité n\'a pas encore été payée pour ';
-        $message .= $client->nom_prenom_titulaire . '.';
-
-        return redirect()->route('client.create')->with('warning', $message);
+        return back()->with('success', "Client {$nom} supprimé.");
     }
-}
 
+    /* =====================================================================
+     |  Opérations sur un crédit
+     * ===================================================================== */
 
+    public function update($id)
+    {
+        $client = Client::findOrFail($id);
+        $erreur = $this->credits->payerMois($client);
 
-public function safidyPage()
-{
-        $clients = Client::where('credit', 'safidy')->get();
-
-        // Récupérer la date d'aujourd'hui
-        $aujourdhui = now()->toDateString();
-
-        // Récupérer la date d'hier
-        $hier = now()->subDay()->toDateString();
-
-        // Compter le nombre de jours antérieurs
-        $nbJoursAnterieurs = now()->diffInDays($hier);
-           // Parcourir tous les clients pour traiter les impayés        
-           foreach ($clients as $client) {
-            // Vérifier si une date similaire existe déjà pour ce client avec la situation "Impayer" pour aujourd'hui
-            $existingImpayment = Date::where('client_id', $client->id)
-                                    ->where('situation', 'Impayer')
-                                    ->where('month_date', $aujourdhui)
-                                    ->exists();
-
-            // Si une impayé similaire existe déjà, passer au client suivant
-            if ($existingImpayment) {
-                continue;
-            }
-
-            // Récupérer les entrées dans la table Date avec la situation "rien" pour ce client_id
-            $datesRien = Date::where('client_id', $client->id)
-                            ->where('situation', 'rien')
-                            ->get();
-            
-
-
-            foreach ($datesRien as $dateRien) {
-            // Vérifier si la date de l'entrée est antérieure à la date actuelle
-            if ($dateRien->month_date < now()->toDateString()) {
-                // Incrémenter le compteur de dates antérieures
-                // Calculer le nombre de jours entre la date antérieure et la date actuelle
-                $nbJoursAnterieurs = now()->diffInDays($dateRien->month_date);
-                
-                // Ajouter un dd pour afficher la date antérieure
-                //dd('Date antérieure trouvée :', $nbJoursAnterieurs);
-                $pourcentagePenalisation = 1.5;
-                // Mettre à jour le client avec le nouveau montant accordé et la nouvelle mensualité
-                $penalisation = $client->montant_accorde * ($pourcentagePenalisation / 100 * $nbJoursAnterieurs);
-                $mensualite = $client->mensualite + $penalisation;
-                $montantAccorde = $client->montant_accorde + $penalisation;
-
-                $client->update(['montant_accorde' => $montantAccorde, 'mensualite' => $mensualite]);
-
-                // Ajouter une observation indiquant le paiement non effectué
-                $observationData = [
-                    'client_id' => $client->id,
-                    'date_observation' => now()->toDateString(),
-                    'pourcentage_penalisation' => $pourcentagePenalisation * $nbJoursAnterieurs, // Calculer le pourcentage de pénalisation en fonction du nombre de dates antérieures
-                    'penalisation' => $penalisation,
-                    'situation' => 'impayer',
-                    'nb_retard'=> $nbJoursAnterieurs,
-                ];
-                Observation::create($observationData);
-
-                // Créer une nouvelle entrée dans la table Date avec la situation "Impayer" et la date d'aujourd'hui
-                Date::create([
-                    'client_id' => $client->id,
-                    'month_date' => now()->toDateString(),
-                    'duree' => null,
-                    'situation' => 'Impayer',
-                    ]);
-                    // Ajouter les dates du client à la variable $client
-                $client->dates = $datesRien;
-                }
-            }
+        if ($erreur) {
+            return back()->withErrors(['msg' => $erreur]);
         }
-    // Récupérer les données pour la date d'aujourd'hui
-    $donneesAujourdhui = Date::where('month_date', $aujourdhui)->get();
 
-    // Récupérer les données pour la date d'hier
-    $donneesHier = Date::where('month_date', $hier)->get();
-
-    // Message de succès
-    $successMessage = '';
-
-    // Vérifier s'il existe des impayés pour aujourd'hui
-    if ($donneesAujourdhui->isNotEmpty()) {
-        $successMessage = 'Impayé(s) traité(s) avec succès pour aujourd\'hui.';
-    }         
-        return view('client.safidy',['clients' => $clients]); // Assurez-vous d'avoir une vue correspondante
-}
-
-
-
-public function avotraPage()
-{
-        $clients = Client::where('credit', 'avotra')->get();
-        // Récupérer la date d'aujourd'hui
-        $aujourdhui = now()->toDateString();
-
-        // Récupérer la date d'hier
-        $hier = now()->subDay()->toDateString();
-
-        // Compter le nombre de jours antérieurs
-        $nbJoursAnterieurs = now()->diffInDays($hier);
-           // Parcourir tous les clients pour traiter les impayés        
-           foreach ($clients as $client) {
-            // Vérifier si une date similaire existe déjà pour ce client avec la situation "Impayer" pour aujourd'hui
-            $existingImpayment = Date::where('client_id', $client->id)
-                                    ->where('situation', 'Impayer')
-                                    ->where('month_date', $aujourdhui)
-                                    ->exists();
-
-            // Si une impayé similaire existe déjà, passer au client suivant
-            if ($existingImpayment) {
-                continue;
-            }
-
-            // Récupérer les entrées dans la table Date avec la situation "rien" pour ce client_id
-            $datesRien = Date::where('client_id', $client->id)
-                            ->where('situation', 'rien')
-                            ->get();
-            
-
-
-            foreach ($datesRien as $dateRien) {
-            // Vérifier si la date de l'entrée est antérieure à la date actuelle
-            if ($dateRien->month_date < now()->toDateString()) {
-                // Incrémenter le compteur de dates antérieures
-                // Calculer le nombre de jours entre la date antérieure et la date actuelle
-                $nbJoursAnterieurs = now()->diffInDays($dateRien->month_date);
-                
-                // Ajouter un dd pour afficher la date antérieure
-                //dd('Date antérieure trouvée :', $nbJoursAnterieurs);
-                $pourcentagePenalisation = 1.5;
-                // Mettre à jour le client avec le nouveau montant accordé et la nouvelle mensualité
-                $penalisation = $client->montant_accorde * ($pourcentagePenalisation / 100 * $nbJoursAnterieurs);
-                $mensualite = $client->mensualite + $penalisation;
-                $montantAccorde = $client->montant_accorde + $penalisation;
-
-                $client->update(['montant_accorde' => $montantAccorde, 'mensualite' => $mensualite]);
-
-                // Ajouter une observation indiquant le paiement non effectué
-                $observationData = [
-                    'client_id' => $client->id,
-                    'date_observation' => now()->toDateString(),
-                    'pourcentage_penalisation' => $pourcentagePenalisation * $nbJoursAnterieurs, // Calculer le pourcentage de pénalisation en fonction du nombre de dates antérieures
-                    'penalisation' => $penalisation,
-                    'situation' => 'impayer',
-                    'nb_retard'=> $nbJoursAnterieurs,
-                ];
-                Observation::create($observationData);
-
-                // Créer une nouvelle entrée dans la table Date avec la situation "Impayer" et la date d'aujourd'hui
-                Date::create([
-                    'client_id' => $client->id,
-                    'month_date' => now()->toDateString(),
-                    'duree' => null,
-                    'situation' => 'Impayer',
-                    ]);
-                    // Ajouter les dates du client à la variable $client
-                $client->dates = $datesRien;
-                }
-            }
+        $client->refresh();
+        $message = "Paiement enregistré : {$client->nom_prenom_titulaire} a payé sa mensualité.";
+        if (! $client->dates()->exists()) {
+            $message .= ' Crédit terminé : le client a été ajouté à « Fin de terme ».';
         }
-    // Récupérer les données pour la date d'aujourd'hui
-    $donneesAujourdhui = Date::where('month_date', $aujourdhui)->get();
 
-    // Récupérer les données pour la date d'hier
-    $donneesHier = Date::where('month_date', $hier)->get();
-
-    // Message de succès
-    $successMessage = '';
-
-    // Vérifier s'il existe des impayés pour aujourd'hui
-    if ($donneesAujourdhui->isNotEmpty()) {
-        $successMessage = 'Impayé(s) traité(s) avec succès pour aujourd\'hui.';
+        return back()->with('success', $message);
     }
-        return view('client.avotra',['clients' => $clients]); // Assurez-vous d'avoir une vue correspondante
-}
 
+    public function anticiper($id)
+    {
+        $client = Client::findOrFail($id);
+        $erreur = $this->credits->anticiper($client);
 
-
-public function anticiperPage()
-{
-        $observation = Observation::where('situation', 'anticiper')->get();
-        return view('client.anticiper',['observation' => $observation]); // Assurez-vous d'avoir une vue correspondante
-}
-
-
-
-
-public function impayerPage()
-{
-    // Récupérer toutes les observations de situation "impayer"
-    $observations = Observation::where('situation', 'impayer')->get();
-
-    $latestPenalisations = Observation::select('client_id', 
-    DB::raw('max(date_observation) as latest_date_observation'), 
-    DB::raw('max(pourcentage_penalisation) as pourcentage_penalisation'), 
-    DB::raw('max(penalisation) as penalisation'),
-    DB::raw('max(situation) as situation'),
-    DB::raw('max(nb_retard) as retard'))
-    ->where('situation', 'impayer')
-    ->groupBy('client_id')
-    ->get();
-    return view('client.impayer', [
-        'observations' => $observations,
-        'latestPenalisations' => $latestPenalisations
-        //'clientsWithImpayes' => $clientsWithImpayes
-    ]);
-}
-
-
-public function logout()
-{
-        Auth::logout();
-        // Redirigez vers la page de connexion ou une autre page après la déconnexion
-        return redirect('/');
-}
-
-
-public function choiseSafidy()
-{
-        return view('client.choixSafidy');
-}
-
-
-public function choiseAvotra()
-{     
-        return view('client.choixAvotra');
-}
-
-public function deleteClient(Request $request, $id)
-{
-        // Trouver le client correspondant à l'ID
-        $client = Client::find($id);
-    
-        // Vérifier si le client existe
-        if ($client) {
-            // Supprimer le client
-            $client->delete();
-    
-            // Redirection avec un message de succès
-            return redirect()->back()->with('success', 'Client supprimé avec succès');
-        } else {
-            // Redirection avec un message d'erreur si le client n'est pas trouvé
-            return redirect()->back()->with('error', 'Client non trouvé');
-        }
-}
-
-public function payerUnMois($clientId)
-{
-        // Rechercher la date correspondante au client
-        $date = Date::where('client_id', $clientId)
-                    ->where('month_date', date('Y-m-d')) // Date actuelle
-                    ->first();
-    
-        // Vérifier si une date correspondante a été trouvée
-        if ($date) {
-            // Mettre à jour le champ situation avec "payer" et la date actuelle
-            $date->situation = 'payer';
-            $date->save();
-            
-            // Rediriger avec un message de succès
-            return redirect()->route('votre_route_de_destination')->with('success', 'Paiement d\'un mois effectué avec succès.');
-        } else {
-            // Rediriger avec un message d'erreur si aucune date correspondante n'est trouvée
-            return redirect()->route('votre_route_de_destination')->with('error', 'Aucune date correspondante trouvée pour effectuer le paiement d\'un mois.');
-        }
-}
-
-public function getDates($id)
-{
-    $dates = Date::where('client_id', $id)->get();
-    return response()->json($dates);
-}
-
-public function afficherCalendrier()
-{
-    // Récupérer le mois et l'année actuels
-    $moisCourant = date('n');
-    $anneeCourante = date('Y');
-
-    // Tableau pour stocker les données des calendriers
-    $calendriers = [];
-
-    // Boucler à travers les années jusqu'en 2050
-    for ($annee = $anneeCourante; $annee <= 2030; $annee++) {
-        // Tableau pour stocker les données des mois
-        $mois_calendrier = [];
-
-        // Boucler à travers les 12 mois
-        for ($mois = 1; $mois <= 12; $mois++) {
-            // Nombre de jours dans le mois en cours
-            $nombre_jours = cal_days_in_month(CAL_GREGORIAN, $mois, $annee);
-
-            // Jour de la semaine du premier jour du mois
-            $premier_jour_semaine = date('N', mktime(0, 0, 0, $mois, 1, $annee));
-
-            // Tableau des noms de jours de la semaine
-            $jours_semaine = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
-
-            // Tableau des noms de mois
-            $mois_noms = [
-                1 => 'Janvier',
-                2 => 'Février',
-                3 => 'Mars',
-                4 => 'Avril',
-                5 => 'Mai',
-                6 => 'Juin',
-                7 => 'Juillet',
-                8 => 'Août',
-                9 => 'Septembre',
-                10 => 'Octobre',
-                11 => 'Novembre',
-                12 => 'Décembre',
-            ];
-
-            // Tableau pour stocker les données des jours du mois
-            $jours_mois = [];
-
-            // Boucler à travers les jours du mois
-            for ($jour = 1; $jour <= $nombre_jours; $jour++) {
-                // Récupérer l'ID client correspondant à la date
-                $date = "$annee-$mois-$jour";
-                $id_client = Date::whereDate('month_date', $date)->value('client_id');
-
-                // Si une entrée est trouvée dans la table Date, récupérer l'ID client correspondant
-                if ($id_client) {
-                    $client_id = Client::find($id_client)->id; // Assurez-vous que la colonne id correspond à l'ID client de la table client
-                    
-                    // Récupérer l'observation du client pour cette date
-                    $observation = Observation::where('client_id', $client_id)->where('date_observation', $date)->first();
-                    $situation = $observation ? $observation->situation : null;
-                } else {
-                    $client_id = null; // Aucun client associé à cette date
-                    $situation = null; // Aucune observation pour cette date
-                }
-
-                // Ajouter les données du jour au tableau
-                $jours_mois[] = [
-                    'jour' => $jour,
-                    'id_client' => $client_id,
-                    'situation' => $situation,
-                ];
-            }
-
-            // Ajouter les données du mois au tableau
-            $mois_calendrier[] = [
-                'mois' => $mois,
-                'nombre_jours' => $nombre_jours,
-                'premier_jour_semaine' => $premier_jour_semaine,
-                'jours_semaine' => $jours_semaine,
-                'mois_noms' => $mois_noms,
-                'jours_mois' => $jours_mois,
-            ];
+        if ($erreur) {
+            return back()->withErrors(['msg' => $erreur]);
         }
 
-        // Ajouter les données du calendrier au tableau
-        $calendriers[] = [
-            'annee' => $annee,
-            'mois_calendrier' => $mois_calendrier,
+        $client->refresh();
+
+        return back()->with('success', sprintf(
+            'Remboursement anticipé enregistré pour %s. Montant dû (frais %s %% inclus) : %s Ar.',
+            $client->nom_prenom_titulaire,
+            CreditService::TAUX_ANTICIPATION,
+            number_format((float) $client->montant_accorde, 2, ',', ' ')
+        ));
+    }
+
+    public function getDates($id)
+    {
+        return response()->json(Date::where('client_id', $id)->orderBy('month_date')->get());
+    }
+
+    /* =====================================================================
+     |  Observations
+     * ===================================================================== */
+
+    public function show(Request $request)
+    {
+        $recherche = $request->input('search');
+        $situation = $request->input('situation');
+        $date = $request->input('date');
+
+        $observations = Observation::with('client')
+            ->when($recherche, fn ($q) => $q->whereHas('client', fn ($c) => $c->recherche($recherche)))
+            ->when($situation, fn ($q) => $q->where('situation', $situation))
+            ->when($date, fn ($q) => $q->whereDate('date_observation', $date))
+            ->orderByDesc('date_observation')
+            ->orderByDesc('id')
+            ->paginate(30)
+            ->withQueryString();
+
+        $observationsCount = $this->countObservations();
+
+        return view('client.observation', compact('observations', 'observationsCount', 'recherche', 'situation', 'date'));
+    }
+
+    public function countObservations(): array
+    {
+        $parSituation = Observation::select('situation', DB::raw('COUNT(*) as total'))
+            ->groupBy('situation')
+            ->pluck('total', 'situation')
+            ->mapWithKeys(fn ($v, $k) => [mb_strtolower($k) => $v]);
+
+        return [
+            'impayes' => $parSituation[mb_strtolower(CreditService::OBS_IMPAYE)] ?? 0,
+            'anticipations' => $parSituation[mb_strtolower(CreditService::OBS_ANTICIPE)] ?? 0,
+            'payer' => $parSituation[mb_strtolower(CreditService::OBS_PAYE)] ?? 0,
         ];
     }
 
-    // Retourner la vue du calendrier avec les données
-    return view('client.calendrier', compact('calendriers'));
-}
+    /* =====================================================================
+     |  Anciens clients (historique de tous les crédits)
+     * ===================================================================== */
 
-public function show()
-{
-    // Récupérer toutes les observations avec les clients correspondants
-    $observationsCount = $this->countObservations();
-    $observations = Observation::with('client')->get();
+    public function vueAncien(Request $request)
+    {
+        $recherche = $request->input('search');
+        $ancienClient = AncienClient::recherche($recherche, ['observation'])
+            ->orderByDesc('date_debut_echeance')
+            ->paginate(25)
+            ->withQueryString();
 
-    // Passer les données à la vue
-    return view('client.observation', compact('observations','observationsCount'));
-}
-
-public function filter(Request $request)
-{
-            $observationsCount = $this->countObservations();
-            // Récupérer les valeurs des champs de recherche depuis la requête
-            // Récupérer le terme de recherche
-            $searchTerm = $request->input('search');
-            $idClient = $request->input('client_id');
-            $date = $request->input('date');
-            $situation = $request->input('situation');
-
-            // Construire la requête en fonction des valeurs des champs de recherche
-            $query = Observation::query();
-
-            // Filtrer par ID client, numéro de compte et date de naissance
-            if ($searchTerm) {
-                $query->whereHas('client', function($query) use ($searchTerm) {
-                    $query->where('id_client', $searchTerm)
-                        ->orWhere('numero_compte', $searchTerm)
-                        ->orWhere('date_naissance', $searchTerm)
-                        ->orWhere('nom_prenom_titulaire', $searchTerm);
-                });
-            }
-
-
-            if ($date) {
-                $query->whereDate('date_observation', $date);
-            }
-
-            if ($situation) {
-                $query->where('situation', $situation);
-            }
-
-            // Exécuter la requête et récupérer les observations filtrées
-            $observations = $query->get();
-
-            // Passer les données à la vue
-            return view('client.observation', compact('observations','observationsCount'));
-}
-
-public function countObservations()
-{
-    // Compter le nombre total d'impayés
-    $impayes = Observation::where('situation', 'impayer')->count();
-
-    // Compter le nombre total d'impayés
-    $payer = Observation::where('situation', 'Payement effectuer')->count();
-
-    // Compter le nombre total d'anticipations
-    $anticipations = Observation::where('situation', 'anticiper')->count();
-
-    // Retourner les résultats
-    return [
-        'impayes' => $impayes,
-        'anticipations' => $anticipations,
-        'payer'=>$payer,
-        ];
-}
-
-public function verifierSituationClient()
-{
-    // Récupérer les clients qui n'ont pas de situation impayée
-    $clientsSansObservation = Client::whereDoesntHave('observations', function ($query) {
-        $query->where('situation', 'impayer');
-    })->get();
-
-    // Récupérer les clients qui n'ont plus de date dans la table "date"
-    $clientsSansDate = Client::doesntHave('dates')->get();
-
-    // Fusionner les deux collections pour obtenir les clients qui satisfont à toutes les conditions
-    $clients = $clientsSansObservation->intersect($clientsSansDate);
-
-    // Créer les entrées dans la table fin_termes à partir des clients correspondants
-    foreach ($clients as $client) {
-        FinTerme::create([
-            'id_client' => $client->id_client,
-            'numero_compte' => $client->numero_compte,
-            'idp' => $client->idp,
-            'date_debut_echeance' => $client->date_debut_echeance,
-            'nom_prenom_titulaire' => $client->nom_prenom_titulaire,
-            'adresse_titulaire' => $client->adresse_titulaire,
-            'date_naissance'=> $client->date_naissance,
-            'credit'=> $client->credit,
-            'nom_prenom_caution' => $client->nom_prenom_caution,
-            'adresse_caution' => $client->adresse_caution,
-            'montant_demande' => $client->montant_demande,
-            'montant' => $client->montant,
-            'date_fin_echeance'=> $client->date_fin_echeance,
-            'mensualite' => $client->mois,
-            'duree' => $client->duree,
-            'etat'=>$client->etat,
-            'garantie'=>$client->garantie,
-            'detail'=>$client->detail,
-            'profession'=>$client->profession,
-            'statut'=>$client->statut,
-            'entreprise'=>$client->entreprise,
-            'anciennete'=>$client->anciennete,
-            'encours'=>$client->encours,
-            'lien'=>$client->lien,
-        ]);
+        return view('client.ancien', compact('ancienClient', 'recherche'));
     }
-    // Récupérer les informations de la table fin_termes
-    $finTermes = FinTerme::all();
-}
 
-public function modifierAncienClient(Request $request, $id)
-{
-    // Valider les données du formulaire
-    $request->validate([
-        'id_client' => 'required',
-        'numero_compte' => 'required',
-        'idp' => 'required',
-        'date_debut_echeance' => 'required|date',
-        'nom_prenom_titulaire' => 'required',
-        'adresse_titulaire' => 'required',
-        'credit' => 'required',
-        'nom_prenom_caution' => 'required',
-        'adresse_caution' => 'required',
-        'montant_demande' => 'required|numeric',
-        'montant' => 'required|numeric',
-        'mensualite' => 'required|numeric',
-        'duree' => 'required|numeric',
-    ]);
+    public function filtrageAncien(Request $request)
+    {
+        return redirect()->route('client.ancien', $request->only('search'));
+    }
 
-    // Récupérer l'ancien client à modifier en fonction de l'ID
-    $ancienClient = AncienClient::findOrFail($id);
+    public function ancienRegister()
+    {
+        return view('client.ancienForm', ['ancien' => new AncienClient()]);
+    }
 
-    // Mettre à jour les données du client avec les données du formulaire
-    $ancienClient->update([
-        'id_client' => $request->id_client,
-        'numero_compte' => $request->numero_compte,
-        'idp' => $request->idp,
-        'date_debut_echeance' => $request->date_debut_echeance,
-        'nom_prenom_titulaire' => $request->nom_prenom_titulaire,
-        'adresse_titulaire' => $request->adresse_titulaire,
-        'credit' => $request->credit,
-        'nom_prenom_caution' => $request->nom_prenom_caution,
-        'adresse_caution' => $request->adresse_caution,
-        'lien'=>$request->lien,
-        'montant_demande' => $request->montant_demande,
-        'montant' => $request->montant,
-        'mensualite' => $request->mensualite,
-        'duree' => $request->duree,
-        'date_fin_echeance' => $request->date_fin_echeance,
-        'etat' => $request->etat,
-        'garantie' => $request->garantie,
-        'detail'=>$request->detail,
-        'profession'=>$request->profession,
-        'statut'=>$request->statut,
-        'entreprise'=>$request->entreprise,
-        'anciennete'=>$request->anciennete,
-        'encours'=>$request->encours,
-        'observation'=>$request->observation,
-    ]);
+    public function addClientAncien(Request $request)
+    {
+        $data = $request->validate($this->reglesAncien(), $this->messages(), $this->attributs());
+        AncienClient::create($data);
 
-    // Enregistrer les modifications dans la base de données
-    $ancienClient->save();
+        return redirect()->route('client.ancien')->with('success', 'Ancien client ajouté avec succès.');
+    }
 
-    // Rediriger l'utilisateur vers une autre page ou effectuer d'autres actions après la modification réussie
-    return redirect()->route('client.ancien');
-}
-public function deleteClientAncien(Request $request, $id)
-{
-        // Trouver le client correspondant à l'ID
-        $ancienClient = Client::find($id);
-    
-        // Vérifier si le client existe
-        if ($ancienClient) {
-            // Supprimer le client
-            $ancienClient->delete();
-    
-            // Redirection avec un message de succès
-            return redirect()->back()->with('success', 'Client supprimé avec succès');
-        } else {
-            // Redirection avec un message d'erreur si le client n'est pas trouvé
-            return redirect()->back()->with('error', 'Client non trouvé');
+    public function editAncien($id)
+    {
+        return view('client.ancienForm', ['ancien' => AncienClient::findOrFail($id)]);
+    }
+
+    public function modifierAncienClient(Request $request, $id)
+    {
+        $ancien = AncienClient::findOrFail($id);
+        $ancien->update($request->validate($this->reglesAncien(), $this->messages(), $this->attributs()));
+
+        return redirect()->route('client.ancien')->with('success', 'Ancien client modifié avec succès.');
+    }
+
+    public function deleteClientAncien($id)
+    {
+        AncienClient::findOrFail($id)->delete();
+
+        return back()->with('success', 'Ancien client supprimé.');
+    }
+
+    /* =====================================================================
+     |  Validation
+     * ===================================================================== */
+
+    private function regles(bool $nouveau, ?int $ignorerId = null): array
+    {
+        $dateDebut = ['required', 'date'];
+        if ($nouveau) {
+            $dateDebut[] = 'after_or_equal:' . now()->subDays(self::JOURS_MAX_ANTERIORITE)->toDateString();
         }
-}
-public function modifierOuSupprimerAncienClient(Request $request, $id)
-{
-    // Vérifier si le formulaire est soumis avec l'action "Modifier"
-    if ($request->has('action') && $request->input('action') === 'modifier') {
-        // Valider les données du formulaire pour la modification
-        $request->validate([
-            'id_client' => 'required',
-            'numero_compte' => 'required',
+
+        return [
+            'id_client' => ['required', 'string', 'max:255', Rule::unique('clients', 'id_client')->ignore($ignorerId)],
+            'numero_compte' => ['required', 'string', 'max:255', Rule::unique('clients', 'numero_compte')->ignore($ignorerId)],
+            'idp' => 'required|string|max:255',
+            'date_debut_echeance' => $dateDebut,
+            'nom_prenom_titulaire' => 'required|string|max:255',
+            'adresse_titulaire' => 'required|string|max:255',
+            'date_naissance' => 'nullable|date|before:today',
+            'credit' => 'required|string|max:255',
+            'nom_prenom_caution' => 'required|string|max:255',
+            'adresse_caution' => 'required|string|max:255',
+            'lien' => 'nullable|string|max:255',
+            'montant_demande' => 'required|numeric|min:0',
+            'montant_accorde' => 'required|numeric|min:0',
+            'mensualite' => 'required|numeric|min:0',
+            'duree' => 'required|integer|min:1|max:600',
+            'profession' => 'required|string|max:255',
+            'entreprise' => 'nullable|string|max:255',
+            'statut' => 'nullable|string|max:255',
+            'anciennete' => 'required|string|max:255',
+            'encours' => 'nullable|string|max:255',
+            'penalisation' => 'required|numeric|min:0|max:100',
+            'garantie' => 'nullable|string|max:255',
+            'etat' => 'nullable|string|max:255',
+            'detail' => 'nullable|string|max:255',
+        ];
+    }
+
+    private function reglesAncien(): array
+    {
+        return [
+            'id_client' => 'required|string|max:255',
+            'numero_compte' => 'required|string|max:255',
+            'idp' => 'nullable|string|max:255',
             'date_debut_echeance' => 'required|date',
-            'nom_prenom_titulaire' => 'required',
-            'adresse_titulaire' => 'required',
-            'credit' => 'required',
-            'nom_prenom_caution' => 'required',
-            'adresse_caution' => 'required',
-            'montant' => 'required|numeric',
-            'mensualite' => 'required|numeric',
-            'duree' => 'required|numeric',
-        ]);
+            'date_fin_echeance' => 'required|date|after_or_equal:date_debut_echeance',
+            'nom_prenom_titulaire' => 'required|string|max:255',
+            'adresse_titulaire' => 'required|string|max:255',
+            'date_naissance' => 'nullable|date|before:today',
+            'credit' => 'required|string|max:255',
+            'nom_prenom_caution' => 'required|string|max:255',
+            'adresse_caution' => 'required|string|max:255',
+            'lien' => 'nullable|string|max:255',
+            'montant_demande' => 'nullable|numeric|min:0',
+            'montant' => 'required|numeric|min:0',
+            'mensualite' => 'required|numeric|min:0',
+            'duree' => 'required|integer|min:1|max:600',
+            'profession' => 'nullable|string|max:255',
+            'entreprise' => 'nullable|string|max:255',
+            'statut' => 'nullable|string|max:255',
+            'anciennete' => 'nullable|string|max:255',
+            'encours' => 'nullable|string|max:255',
+            'garantie' => 'nullable|string|max:255',
+            'etat' => 'nullable|string|max:255',
+            'detail' => 'nullable|string|max:255',
+            'observation' => 'nullable|string|max:255',
+        ];
+    }
 
-        // Récupérer l'ancien client à modifier en fonction de l'ID
-        $ancienClient = AncienClient::findOrFail($id);
+    private function messages(): array
+    {
+        return [
+            'required' => 'Le champ « :attribute » est obligatoire.',
+            'date' => 'Le champ « :attribute » doit être une date valide.',
+            'numeric' => 'Le champ « :attribute » doit être un nombre (utilisez le point pour les décimales).',
+            'integer' => 'Le champ « :attribute » doit être un nombre entier.',
+            'min' => 'Le champ « :attribute » doit être au moins :min.',
+            'max' => 'Le champ « :attribute » ne doit pas dépasser :max.',
+            'unique' => 'Ce « :attribute » a déjà un crédit en cours. Le client doit terminer ses mensualités '
+                . '(et être retiré de la liste) avant un nouveau crédit.',
+            'before' => 'Le champ « :attribute » doit être une date passée.',
+            'after_or_equal' => 'Le champ « :attribute » ne doit pas être antérieur au :date.',
+            'date_debut_echeance.after_or_equal' => 'La date de début ne doit pas être antérieure de plus de '
+                . self::JOURS_MAX_ANTERIORITE . ' jours à aujourd\'hui.',
+        ];
+    }
 
-        // Mettre à jour les données du client avec les données du formulaire
-        $ancienClient->update($request->all());
-
-        // Enregistrer les modifications dans la base de données
-        $ancienClient->save();
-
-        // Rediriger l'utilisateur vers une autre page ou effectuer d'autres actions après la modification réussie
-        return redirect()->back()->with('success', 'Client modifier avec succès');
-    } 
-    // Sinon, vérifier si le formulaire est soumis avec l'action "Supprimer"
-    elseif ($request->has('action') && $request->input('action') === 'supprimer') {
-        // Trouver le client correspondant à l'ID
-        $ancienClient = AncienClient::find($id);
-
-        // Vérifier si le client existe
-        if ($ancienClient) {
-            // Supprimer le client
-            $ancienClient->delete();
-
-            // Redirection avec un message de succès
-            return redirect()->back()->with('success', 'Client supprimé avec succès');
-        } else {
-            // Redirection avec un message d'erreur si le client n'est pas trouvé
-            return redirect()->back()->with('error', 'Client non trouvé');
-        }
-    } else {
-        // Si aucune action valide n'est détectée, rediriger avec un message d'erreur
-        return redirect()->back()->with('error', 'Action non valide');
+    private function attributs(): array
+    {
+        return [
+            'id_client' => 'ID client',
+            'numero_compte' => 'numéro de compte',
+            'idp' => 'IDP',
+            'date_debut_echeance' => 'date de début d\'échéance',
+            'date_fin_echeance' => 'date de fin d\'échéance',
+            'nom_prenom_titulaire' => 'nom et prénom du titulaire',
+            'adresse_titulaire' => 'adresse du titulaire',
+            'date_naissance' => 'date de naissance',
+            'credit' => 'crédit',
+            'nom_prenom_caution' => 'nom et prénom de la caution',
+            'adresse_caution' => 'adresse de la caution',
+            'lien' => 'lien avec le débiteur',
+            'montant_demande' => 'montant demandé',
+            'montant_accorde' => 'montant accordé',
+            'montant' => 'montant accordé',
+            'mensualite' => 'mensualité',
+            'duree' => 'durée',
+            'profession' => 'profession',
+            'anciennete' => 'ancienneté',
+            'penalisation' => 'pénalisation',
+        ];
     }
 }
-public function filtrageAncien(Request $request)
-{
-        // Récupérer la date d'aujourd'hui
-    $aujourdhui = now()->toDateString();
-
-    // Récupérer la date d'hier
-    $hier = now()->subDay()->toDateString();
-    // Récupérer les données pour la date d'aujourd'hui
-    $donneesAujourdhui = Date::where('month_date', $aujourdhui)->get();
-
-    // Récupérer les données pour la date d'hier
-    $donneesHier = Date::where('month_date', $hier)->get();
-    // Valider la requête
-    $request->validate([
-        'search' => 'required',
-    ]);
-
-    // Récupérer le terme de recherche
-    $searchTerm = $request->input('search');
-
-    // Rechercher les clients correspondant à l'ID client ou à l'IDP
-    $ancienClient = AncienClient::where('id_client', $searchTerm)
-                    ->orWhere('idp', $searchTerm)
-                    ->orWhere('numero_compte', $searchTerm)
-                    ->orWhere('credit', $searchTerm)
-                    ->orWhere('observation', $searchTerm)
-                    ->orWhere('nom_prenom_titulaire', $searchTerm)
-                    ->orWhere('date_naissance', $searchTerm)
-                    ->get();
-    // Passer les données récupérées à la vue
-    return view('client.ancien', compact('ancienClient', 'donneesAujourdhui', 'donneesHier'));
-}
-}
-

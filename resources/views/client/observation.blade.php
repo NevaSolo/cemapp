@@ -1,89 +1,100 @@
-@extends('main')
-@extends('logout')
+@extends('layouts.cem')
+
+@section('title', 'Observations')
+@section('subtitle', 'Paiements, impayés et remboursements anticipés')
+
 @section('content')
-    <section style="font-family: Alatsi, sans-serif;">
-    
-        
-            
-    <nav class="navbar navbar-expand-lg navbar-light bg-light main-content">
-        <div class="container">
-            <a class="navbar-brand display-6 fw-bold">Observation</a>
-            <div class="collapse navbar-collapse justify-content-end" id="navbarNav">
-                <ul class="navbar-nav">
-                    <li class="nav-item">
-                        <span class="nav-link">Impayés: {{ $observationsCount['impayes'] }}</span>
-                    </li>
-                    <li class="nav-item">
-                        <span class="nav-link">Anticiper: {{ $observationsCount['anticipations'] }}</span>
-                    </li>
-                    <li class="nav-item">
-                        <span class="nav-link">Paiement effectué: {{ $observationsCount['payer'] }}</span>
-                    </li>
-                </ul>
-            </div>
-        </div>
-    </nav>
+    @php
+        $situations = [
+            \App\Services\CreditService::OBS_PAYE => ['Paiement effectué', 'green', 'fa-check-circle', $observationsCount['payer']],
+            \App\Services\CreditService::OBS_IMPAYE => ['Impayé', 'red', 'fa-exclamation-circle', $observationsCount['impayes']],
+            \App\Services\CreditService::OBS_ANTICIPE => ['Anticipé', 'blue', 'fa-forward', $observationsCount['anticipations']],
+        ];
+        $badge = function ($s) use ($situations) {
+            foreach ($situations as $cle => $info) {
+                if (strcasecmp($cle, (string) $s) === 0) return $info;
+            }
+            return [$s, 'gray', 'fa-circle', 0];
+        };
+    @endphp
 
-    <div class="container">
-        <div class="main-content">
-            <div class="col">
-                <div class="row ">
-                    <div class="col-md-3">
-                    <form class="" action="{{ route('client.filter') }}" method="POST">
-                        @csrf
-                        <p style="font-weight: bold;"><input type="text" class="form-control" placeholder="Id_client/Date de naissance/Numero compte/Nom prenom titulaire" name="search"></p>
-                        </div>
-                        <div class="col-md-3">
-                        <p style="font-weight: bold;"><select name="situation" class="form-control">
-                                        <option value="">Sélectionner une situation</option>
-                                        <option value="Payement effectuer">Payement effectuer</option>
-                                        <option value="impayer">Impayer</option>
-                                        <option value="anticiper">Anticiper</option>
-                                    </select>
-                        </div>
-                        <div class="col-md-3">
-                        <p style="font-weight: bold;"><input type="date" class="form-control" placeholder="Date" name="date"></div>
-                        <div class="col-md-3">
-                        <button class="btn btn-primary" type="submit"style="background: var(--bs-btn-hover-color);border-radius: 48px;color: rgb(0,0,0);box-shadow: 0px 0px rgb(255,255,255);border-width: 0px;border-color: var(--bs-white);"><svg xmlns="http://www.w3.org/2000/svg" width="1em" height="1em" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icon-tabler-search">
-                                    <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
-                                    <circle cx="10" cy="10" r="7"></circle>
-                                    <line x1="21" y1="21" x2="15" y2="15"></line>
-                                </svg></button></p>
-                                </div>
-                                </form>
-                                
-                            </div>
-                        <div>
-                            
-                    </div>
-                </div>
-                </div>
-                
-                
-                <div class="col-12 col-lg-10 mx-auto" style="max-width: 1000px;">
-    <div class="text-center position-relative" style="max-width: 1000px;">
-        <div class="container">
-            <div class="row">
-                @foreach($observations as $observation)
-                <div class="col-md-6 mb-3">
-                    <div class="card shadow rounded">
-                        <div class="card-body" style="transform-style: preserve-3d; perspective: 1000px;">
-                            <p class="card-text text-start" style="font-weight: bold;">ID client : {{ $observation->client->id_client }}</p>
-                            <p class="card-text text-start">Date d'observation: {{ $observation->date_observation }}</p>
-                            <p class="card-text text-start">Pourcentage de pénalisation: {{ $observation->pourcentage_penalisation }}</p>
-                            <p class="card-text text-start">Pénalisation: {{ $observation->penalisation }}</p>
-                            <p class="card-text text-start">Situation: {{ $observation->situation }}</p>
-                            <p class="card-text text-start">Nombre de retard: {{ $observation->nb_retard }}</p>
-                        </div>
-                    </div>
-                </div>
-                @endforeach
+    <div class="row g-3 mb-4">
+        @foreach ($situations as $cle => [$libelle, $couleur, $icone, $total])
+            <div class="col-md-4">
+                <a href="{{ route('client.observation', ['situation' => $cle]) }}" class="card stat-card text-decoration-none text-reset">
+                    <span class="stat-icon {{ $couleur === 'red' ? '' : $couleur }}"><i class="fas {{ $icone }}"></i></span>
+                    <div><div class="stat-label">{{ $libelle }}</div><div class="stat-value">{{ $total }}</div></div>
+                </a>
             </div>
-        </div>
+        @endforeach
     </div>
-</div>
 
-            </div>
+    <div class="card">
+        <div class="card-header">
+            <form class="row g-2 align-items-center" method="GET" action="{{ route('client.observation') }}" role="search">
+                <div class="col-md-5">
+                    <input type="search" name="search" value="{{ $recherche }}" class="form-control form-control-sm" placeholder="ID client, nom, n° de compte, date de naissance…" aria-label="Client">
+                </div>
+                <div class="col-md-3">
+                    <select name="situation" class="form-select form-select-sm" aria-label="Situation">
+                        <option value="">Toutes les situations</option>
+                        @foreach ($situations as $cle => [$libelle])
+                            <option value="{{ $cle }}" @selected(strcasecmp((string) $situation, $cle) === 0)>{{ $libelle }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <input type="date" name="date" value="{{ $date }}" class="form-control form-control-sm" aria-label="Date">
+                </div>
+                <div class="col-md-2 d-flex gap-2">
+                    <button class="btn btn-sm btn-cem flex-fill" type="submit"><i class="fas fa-search me-1"></i>Filtrer</button>
+                    @if ($recherche || $situation || $date)
+                        <a href="{{ route('client.observation') }}" class="btn btn-sm btn-light" title="Effacer"><i class="fas fa-times"></i></a>
+                    @endif
+                </div>
+            </form>
         </div>
-    </section>
+
+        @if ($observations->isEmpty())
+            <div class="empty-state"><i class="fas fa-eye-slash d-block"></i>Aucune observation pour ces critères.</div>
+        @else
+            <div class="table-responsive">
+                <table class="table table-app table-hover">
+                    <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Client</th>
+                        <th>Situation</th>
+                        <th class="text-end">Retard</th>
+                        <th class="text-end">Taux</th>
+                        <th class="text-end">Montant (pénalité / frais)</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach ($observations as $o)
+                        @php [$libelle, $couleur] = $badge($o->situation); @endphp
+                        <tr>
+                            <td class="text-nowrap">@datefr($o->date_observation)</td>
+                            <td>
+                                @if ($o->client)
+                                    <div class="fw-semibold">{{ $o->client->nom_prenom_titulaire }}</div>
+                                    <div class="small text-muted">{{ $o->client->id_client }}</div>
+                                @else
+                                    <span class="text-muted">Client supprimé</span>
+                                @endif
+                            </td>
+                            <td><span class="badge-soft {{ $couleur }}">{{ $libelle }}</span></td>
+                            <td class="text-end text-nowrap">{{ $o->nb_retard ? $o->nb_retard . ' j' : '—' }}</td>
+                            <td class="text-end text-nowrap">{{ (float) $o->pourcentage_penalisation ? rtrim(rtrim(number_format((float) $o->pourcentage_penalisation, 2, ',', ' '), '0'), ',') . ' %' : '—' }}</td>
+                            <td class="text-end text-nowrap">{{ (float) $o->penalisation ? \App\Support\Format::ariary($o->penalisation) : '—' }}</td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
+            </div>
+            @if ($observations->hasPages())
+                <div class="card-body border-top">{{ $observations->links() }}</div>
+            @endif
+        @endif
+    </div>
 @endsection

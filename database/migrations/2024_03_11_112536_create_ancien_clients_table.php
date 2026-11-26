@@ -19,15 +19,15 @@ return new class extends Migration
             $table->date('date_debut_echeance');
             $table->string('nom_prenom_titulaire');
             $table->string('adresse_titulaire');
-            $table->date('date_naissance')->nullable();;
+            $table->date('date_naissance')->nullable();
             $table->string('credit');
             $table->string('nom_prenom_caution');
             $table->string('adresse_caution');
-            $table->string('lien');
+            $table->string('lien')->nullable();
             $table->float('montant_demande')->nullable();
-            $table->float('montant_accorde');
-            $table->float('montant');
-            $table->float('mensualite');
+            $table->float('montant_accorde')->nullable();
+            $table->float('montant')->nullable();
+            $table->float('mensualite')->nullable();
             $table->date('date_fin_echeance');
             $table->integer('duree');
             $table->string('etat')->nullable();
@@ -40,7 +40,7 @@ return new class extends Migration
             $table->string('encours')->nullable();
             $table->string('observation')->nullable();
             $table->float('penalisation')->nullable();
-            $table->timestamps()->nullable();;
+            $table->timestamps();
         });
     }
 
