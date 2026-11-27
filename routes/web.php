@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\ClientController;
+use App\Http\Controllers\FichierClientController;
+use App\Http\Controllers\JournalController;
 use App\Http\Controllers\StatistiqueController;
 use App\Http\Controllers\UtilisateurController;
 use Illuminate\Support\Facades\Route;
@@ -13,8 +15,9 @@ use Illuminate\Support\Facades\Route;
 | Les routes de connexion / inscription sont fournies par Fortify / Jetstream.
 */
 
+// Accueil : directement le formulaire de connexion (ou le tableau de bord si déjà connecté)
 Route::get('/', function () {
-    return view('welcome');
+    return auth()->check() ? redirect()->route('client.create') : view('auth.login');
 });
 
 Route::middleware([
@@ -37,6 +40,10 @@ Route::middleware([
     Route::get('/clients/{id}/edit', [ClientController::class, 'edit'])->name('client.edit');
     Route::put('/clients/{id}', [ClientController::class, 'modifier'])->name('client.modifier');
     Route::delete('/clients/{id}', [ClientController::class, 'deleteClient'])->name('delete.client');
+
+    // Photo d'identité et pièces jointes (stockage privé)
+    Route::get('/clients/{client}/photo', [FichierClientController::class, 'photo'])->name('client.photo');
+    Route::get('/pieces/{piece}', [FichierClientController::class, 'piece'])->name('client.piece');
 
     // Opérations (POST : elles modifient les données)
     Route::post('/client/{id}/payer', [ClientController::class, 'update'])->name('client.update');
@@ -70,6 +77,10 @@ Route::middleware([
         Route::get('/nouveau', [UtilisateurController::class, 'create'])->name('create');
         Route::post('/', [UtilisateurController::class, 'store'])->name('store');
         Route::post('/{user}/admin', [UtilisateurController::class, 'basculerAdmin'])->name('admin');
+        Route::post('/{user}/mot-de-passe', [UtilisateurController::class, 'reinitialiserMotDePasse'])->name('motdepasse');
         Route::delete('/{user}', [UtilisateurController::class, 'destroy'])->name('destroy');
     });
+
+    // Historique des actions (administrateurs uniquement, lecture seule)
+    Route::get('/journal', [JournalController::class, 'index'])->middleware('admin')->name('journal.index');
 });

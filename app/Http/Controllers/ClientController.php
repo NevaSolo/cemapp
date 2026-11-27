@@ -7,6 +7,8 @@ use App\Models\Client;
 use App\Models\Date;
 use App\Models\Observation;
 use App\Services\CreditService;
+use App\Services\FichiersClient;
+use App\Services\Journal;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -18,7 +20,7 @@ class ClientController extends Controller
     /** Nombre maximum de jours dans le passé pour la date de début d'un nouveau crédit. */
     private const JOURS_MAX_ANTERIORITE = 62;
 
-    public function __construct(private CreditService $credits)
+    public function __construct(private CreditService $credits, private FichiersClient $fichiers)
     {
     }
 
@@ -29,13 +31,17 @@ class ClientController extends Controller
     public function createForm(Request $request)
     {
         // Les pénalités ne sont appliquées qu'une fois par jour et par client (idempotent)
-        $this->credits->appliquerPenalites();
+        $nbPenalises = $this->credits->appliquerPenalites();
+        if ($nbPenalises > 0) {
+            Journal::enregistrer('credit.penalites', "Pénalités de retard appliquées à {$nbPenalises} client(s) (calcul automatique).");
+        }
 
         $aujourdhui = Carbon::today();
         $recherche = $request->input('search');
         $typeCredit = $request->input('credit');
 
-        $clients = Client::with(['dates' => fn ($q) => $q->where('situation', CreditService::SITUATION_A_PAYER)->orderBy('month_date')])
+        $clients = Client::withCount(['observations as anticipe' => fn ($q) => $q->where('situation', CreditService::OBS_ANTICIPE)])
+            ->with(['pieces', 'dates' => fn ($q) => $q->where('situation', CreditService::SITUATION_A_PAYER)->orderBy('month_date')])
             ->recherche($recherche)
             ->when($typeCredit, fn ($q) => $q->where('credit', $typeCredit))
             ->orderBy('nom_prenom_titulaire')
@@ -87,13 +93,14 @@ class ClientController extends Controller
     {
         $data = $request->validate($this->regles(nouveau: true), $this->messages(), $this->attributs());
 
-        $client = DB::transaction(function () use ($data) {
+        $client = DB::transaction(function () use ($data, $request) {
             $data['date_fin_echeance'] = CreditService::dateFinEcheance($data['date_debut_echeance'], $data['duree']);
             $data['montant'] = $data['montant_accorde'];   // montant accordé d'origine
             $data['mois'] = $data['mensualite'];           // mensualité de base (sans pénalité)
 
             $client = Client::create($data);
             $this->credits->creerEcheances($client);
+            $fichiers = $this->fichiers->synchroniser($client, $request);
 
             // Historique ("Ancien client")
             AncienClient::create(array_merge($client->only([
@@ -102,6 +109,12 @@ class ClientController extends Controller
                 'montant_demande', 'montant_accorde', 'montant', 'mensualite', 'date_fin_echeance', 'duree', 'etat',
                 'garantie', 'detail', 'profession', 'statut', 'entreprise', 'anciennete', 'encours', 'penalisation',
             ]), ['observation' => 'En cours']));
+
+            Journal::enregistrer('client.ajout', sprintf(
+                'Ajout du client %s (%s) : crédit %s de %s Ar sur %d mois.',
+                $client->nom_prenom_titulaire, $client->id_client, $client->credit,
+                number_format((float) $client->montant, 0, ',', ' '), $client->duree
+            ), $client, array_filter(['fichiers' => $fichiers]));
 
             return $client;
         });
@@ -122,7 +135,9 @@ class ClientController extends Controller
         $client = Client::findOrFail($id);
         $data = $request->validate($this->regles(nouveau: false, ignorerId: $client->id), $this->messages(), $this->attributs());
 
-        DB::transaction(function () use ($client, $data) {
+        DB::transaction(function () use ($client, $data, $request) {
+            $avant = $client->getRawOriginal();
+            $fichiers = $this->fichiers->synchroniser($client, $request);
             $historique = $this->credits->historique($client);
 
             $ancienDebut = Carbon::parse($client->date_debut_echeance)->toDateString();
@@ -141,6 +156,14 @@ class ClientController extends Controller
             $data['date_fin_echeance'] = CreditService::dateFinEcheance($data['date_debut_echeance'], $data['duree']);
 
             $client->update($data);
+
+            $modifs = Journal::differences($avant, $client, ['montant' => 'montant accordé', 'mois' => 'mensualité']
+                + array_diff_key($this->attributs(), array_flip(['montant_accorde', 'mensualite', 'date_fin_echeance'])));
+            if ($modifs || $fichiers) {
+                Journal::enregistrer('client.modification',
+                    "Modification du client {$client->nom_prenom_titulaire} ({$client->id_client}).",
+                    $client, array_filter(['modifications' => $modifs, 'fichiers' => $fichiers]));
+            }
 
             // Échéancier : régénéré seulement si la date de début ou la durée change,
             // en conservant le nombre d'échéances déjà payées.
@@ -166,7 +189,13 @@ class ClientController extends Controller
     {
         $client = Client::findOrFail($id);
         $nom = $client->nom_prenom_titulaire;
-        $client->delete(); // échéances et observations supprimées en cascade
+        $this->fichiers->toutSupprimer($client);
+        $client->delete(); // échéances, observations et pièces jointes supprimées en cascade
+
+        Journal::enregistrer('client.suppression', sprintf(
+            'Suppression du client %s (%s), reste à payer %s Ar.',
+            $nom, $client->id_client, number_format((float) $client->montant_accorde, 0, ',', ' ')
+        ), $client);
 
         return back()->with('success', "Client {$nom} supprimé.");
     }
@@ -178,6 +207,8 @@ class ClientController extends Controller
     public function update($id)
     {
         $client = Client::findOrFail($id);
+        $montantPaye = (float) $client->mensualite;
+        $echeance = $client->dates()->where('situation', CreditService::SITUATION_A_PAYER)->orderBy('month_date')->value('month_date');
         $erreur = $this->credits->payerMois($client);
 
         if ($erreur) {
@@ -185,6 +216,12 @@ class ClientController extends Controller
         }
 
         $client->refresh();
+        Journal::enregistrer('credit.paiement', sprintf(
+            'Paiement de %s Ar pour %s (%s), échéance du %s. Reste : %s Ar.',
+            number_format($montantPaye, 0, ',', ' '), $client->nom_prenom_titulaire, $client->id_client,
+            $echeance ? Carbon::parse($echeance)->format('d/m/Y') : '—',
+            number_format((float) $client->montant_accorde, 0, ',', ' ')
+        ), $client);
         $message = "Paiement enregistré : {$client->nom_prenom_titulaire} a payé sa mensualité.";
         if (! $client->dates()->exists()) {
             $message .= ' Crédit terminé : le client a été ajouté à « Fin de terme ».';
@@ -196,6 +233,8 @@ class ClientController extends Controller
     public function anticiper($id)
     {
         $client = Client::findOrFail($id);
+        $reste = (float) $client->montant_accorde;
+        $total = $this->credits->montantAnticipation($client);
         $erreur = $this->credits->anticiper($client);
 
         if ($erreur) {
@@ -203,12 +242,16 @@ class ClientController extends Controller
         }
 
         $client->refresh();
+        $ar = fn ($v) => number_format($v, 0, ',', ' ') . ' Ar';
+        Journal::enregistrer('credit.anticipation', sprintf(
+            'Remboursement anticipé de %s (%s) : %s encaissés (reste %s + frais %s %% de %s). Crédit soldé.',
+            $client->nom_prenom_titulaire, $client->id_client,
+            $ar($total), $ar($reste), CreditService::TAUX_ANTICIPATION, $ar($total - $reste)
+        ), $client);
 
         return back()->with('success', sprintf(
-            'Remboursement anticipé enregistré pour %s. Montant dû (frais %s %% inclus) : %s Ar.',
-            $client->nom_prenom_titulaire,
-            CreditService::TAUX_ANTICIPATION,
-            number_format((float) $client->montant_accorde, 2, ',', ' ')
+            'Remboursement anticipé enregistré : %s a soldé son crédit en payant %s (dont %s de frais).',
+            $client->nom_prenom_titulaire, $ar($total), $ar($total - $reste)
         ));
     }
 
@@ -283,7 +326,8 @@ class ClientController extends Controller
     public function addClientAncien(Request $request)
     {
         $data = $request->validate($this->reglesAncien(), $this->messages(), $this->attributs());
-        AncienClient::create($data);
+        $ancien = AncienClient::create($data);
+        Journal::enregistrer('ancien.ajout', "Ajout à l'historique clients : {$ancien->nom_prenom_titulaire} ({$ancien->id_client}).", $ancien);
 
         return redirect()->route('client.ancien')->with('success', 'Ancien client ajouté avec succès.');
     }
@@ -296,14 +340,23 @@ class ClientController extends Controller
     public function modifierAncienClient(Request $request, $id)
     {
         $ancien = AncienClient::findOrFail($id);
+        $avant = $ancien->getRawOriginal();
         $ancien->update($request->validate($this->reglesAncien(), $this->messages(), $this->attributs()));
+
+        $modifs = Journal::differences($avant, $ancien, $this->attributs() + ['observation' => 'observation']);
+        if ($modifs) {
+            Journal::enregistrer('ancien.modification', "Modification de l'historique client {$ancien->nom_prenom_titulaire} ({$ancien->id_client}).",
+                $ancien, ['modifications' => $modifs]);
+        }
 
         return redirect()->route('client.ancien')->with('success', 'Ancien client modifié avec succès.');
     }
 
     public function deleteClientAncien($id)
     {
-        AncienClient::findOrFail($id)->delete();
+        $ancien = AncienClient::findOrFail($id);
+        $ancien->delete();
+        Journal::enregistrer('ancien.suppression', "Suppression de l'historique client {$ancien->nom_prenom_titulaire} ({$ancien->id_client}).", $ancien);
 
         return back()->with('success', 'Ancien client supprimé.');
     }
@@ -344,7 +397,7 @@ class ClientController extends Controller
             'garantie' => 'nullable|string|max:255',
             'etat' => 'nullable|string|max:255',
             'detail' => 'nullable|string|max:255',
-        ];
+        ] + FichiersClient::regles();
     }
 
     private function reglesAncien(): array
@@ -391,6 +444,7 @@ class ClientController extends Controller
                 . '(et être retiré de la liste) avant un nouveau crédit.',
             'before' => 'Le champ « :attribute » doit être une date passée.',
             'after_or_equal' => 'Le champ « :attribute » ne doit pas être antérieur au :date.',
+            ...FichiersClient::messages(),
             'date_debut_echeance.after_or_equal' => 'La date de début ne doit pas être antérieure de plus de '
                 . self::JOURS_MAX_ANTERIORITE . ' jours à aujourd\'hui.',
         ];

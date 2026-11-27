@@ -23,7 +23,7 @@
 @section('content')
 <form method="POST" action="{{ $edition ? route('client.modifier', $client->id) : route('client.add') }}"
       data-confirm="{{ $edition ? 'Enregistrer les modifications de ce client ?' : 'Enregistrer ce nouveau client et créer son échéancier ?' }}"
-      data-confirm-ok="Enregistrer" novalidate>
+      data-confirm-ok="Enregistrer" enctype="multipart/form-data" novalidate>
     @csrf
     @if ($edition) @method('PUT') @endif
 
@@ -33,13 +33,38 @@
             <div class="card mb-4">
                 <div class="card-body">
                     <h2 class="form-section-title">Identification du titulaire</h2>
-                    <div class="row g-3">
-                        @include('client.partials.input', ['name' => 'id_client', 'label' => 'ID client', 'req' => true, 'col' => 'col-md-4'])
-                        @include('client.partials.input', ['name' => 'idp', 'label' => 'IDP', 'req' => true, 'col' => 'col-md-4'])
-                        @include('client.partials.input', ['name' => 'numero_compte', 'label' => 'Numéro de compte', 'req' => true, 'col' => 'col-md-4'])
-                        @include('client.partials.input', ['name' => 'nom_prenom_titulaire', 'label' => 'Nom et prénom', 'req' => true, 'col' => 'col-md-8'])
-                        @include('client.partials.input', ['name' => 'date_naissance', 'label' => 'Date de naissance', 'inputType' => 'date', 'col' => 'col-md-4'])
-                        @include('client.partials.input', ['name' => 'adresse_titulaire', 'label' => 'Adresse et contact', 'req' => true, 'col' => 'col-12'])
+                    <div class="d-flex flex-column flex-md-row gap-4">
+                        {{-- Photo d'identité (facultative) --}}
+                        <div class="photo-bloc">
+                            <div class="photo-cadre @error('photo') est-invalide @enderror" id="photo-apercu">
+                                @if ($client->photo)
+                                    <img src="{{ route('client.photo', $client) }}?v={{ $client->updated_at?->timestamp }}" alt="Photo d'identité">
+                                @else
+                                    <i class="fas fa-user"></i>
+                                @endif
+                            </div>
+                            <label for="photo" class="btn btn-sm btn-light w-100 mt-2" id="photo-bouton">
+                                <i class="fas fa-camera me-1"></i>{{ $client->photo ? 'Changer' : 'Ajouter une photo' }}
+                            </label>
+                            <input type="file" name="photo" id="photo" accept="image/jpeg,image/png,image/webp" class="d-none">
+                            @if ($client->photo)
+                                <div class="form-check small mt-1">
+                                    <input class="form-check-input" type="checkbox" name="supprimer_photo" value="1" id="supprimer_photo">
+                                    <label class="form-check-label" for="supprimer_photo">Retirer la photo</label>
+                                </div>
+                            @endif
+                            <div class="form-text text-center">Photo d'identité · facultatif</div>
+                            @error('photo')<div class="small text-danger text-center">{{ $message }}</div>@enderror
+                        </div>
+
+                        <div class="row g-3 flex-grow-1 align-content-start">
+                            @include('client.partials.input', ['name' => 'id_client', 'label' => 'ID client', 'req' => true, 'col' => 'col-md-4'])
+                            @include('client.partials.input', ['name' => 'idp', 'label' => 'IDP', 'req' => true, 'col' => 'col-md-4'])
+                            @include('client.partials.input', ['name' => 'numero_compte', 'label' => 'Numéro de compte', 'req' => true, 'col' => 'col-md-4'])
+                            @include('client.partials.input', ['name' => 'nom_prenom_titulaire', 'label' => 'Nom et prénom', 'req' => true, 'col' => 'col-md-8'])
+                            @include('client.partials.input', ['name' => 'date_naissance', 'label' => 'Date de naissance', 'inputType' => 'date', 'col' => 'col-md-4'])
+                            @include('client.partials.input', ['name' => 'adresse_titulaire', 'label' => 'Adresse et contact', 'req' => true, 'col' => 'col-12'])
+                        </div>
                     </div>
                 </div>
             </div>
@@ -96,6 +121,55 @@
                     </div>
                 </div>
             @endif
+
+            {{-- Pièces jointes (facultatives, multiples) --}}
+            <div class="card mb-4">
+                <div class="card-body">
+                    <h2 class="form-section-title mb-1">Pièces jointes <span class="text-muted fw-normal small">· facultatif</span></h2>
+                    <p class="form-text mt-0 mb-3">Photos des documents, de la garantie, justificatifs… Images, PDF ou Word, {{ \App\Services\FichiersClient::MAX_PIECE_KO / 1024 }} Mo maximum par fichier.</p>
+
+                    @if ($edition && $client->pieces->isNotEmpty())
+                        <div class="pieces-grille mb-3">
+                            @foreach ($client->pieces as $piece)
+                                <div class="piece-carte">
+                                    <a href="{{ route('client.piece', $piece) }}" target="_blank" rel="noopener" class="piece-vignette" title="Ouvrir {{ $piece->nom_original }}">
+                                        @if ($piece->estImage())
+                                            <img src="{{ route('client.piece', $piece) }}" alt="" loading="lazy">
+                                        @else
+                                            <i class="far {{ $piece->icone() }}"></i>
+                                        @endif
+                                    </a>
+                                    <div class="piece-nom" title="{{ $piece->nom_original }}">{{ $piece->nom_original }}</div>
+                                    <div class="d-flex align-items-center justify-content-between">
+                                        <span class="small text-muted">{{ $piece->tailleLisible() }}</span>
+                                        <label class="piece-retirer" title="Retirer ce fichier à l'enregistrement">
+                                            <input type="checkbox" name="supprimer_pieces[]" value="{{ $piece->id }}" class="d-none">
+                                            <i class="far fa-trash-alt"></i>
+                                        </label>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+
+                    <label for="pieces" class="zone-depot" id="zone-depot">
+                        <i class="fas fa-cloud-upload-alt"></i>
+                        <span><strong>Glissez vos fichiers ici</strong> ou <u>parcourez</u> · plusieurs fichiers possibles</span>
+                    </label>
+                    <input type="file" name="pieces[]" id="pieces" multiple class="d-none"
+                           accept=".jpg,.jpeg,.png,.webp,.gif,.pdf,.doc,.docx,image/*,application/pdf">
+                    <div class="pieces-grille mt-3" id="pieces-nouvelles"></div>
+                    <div class="small text-danger mt-2" id="pieces-alerte">
+                        @error('pieces'){{ $message }}@enderror
+                        @foreach (collect($errors->getMessages())->filter(fn ($m, $k) => str_starts_with($k, 'pieces.'))->flatten()->unique() as $m)
+                            <div>{{ $m }}</div>
+                        @endforeach
+                    </div>
+                    @if ($errors->any())
+                        <div class="small text-muted mt-1"><i class="fas fa-info-circle me-1"></i>Après une erreur, la photo et les fichiers choisis doivent être sélectionnés à nouveau.</div>
+                    @endif
+                </div>
+            </div>
         </div>
 
         {{-- Conditions du crédit --}}
@@ -141,3 +215,7 @@
     </div>
 </form>
 @endsection
+
+@push('scripts')
+<script src="{{ asset('assets/js/fichiers-client.js') }}?v=1"></script>
+@endpush

@@ -31,6 +31,9 @@
                 <a href="{{ route('utilisateurs.index') }}" @class(['nav-link', 'active' => request()->routeIs('utilisateurs.*')])>
                     <i class="fas fa-user-shield fa-fw"></i>Utilisateurs
                 </a>
+                <a href="{{ route('journal.index') }}" @class(['nav-link', 'active' => request()->routeIs('journal.*')])>
+                    <i class="fas fa-clipboard-list fa-fw"></i>Historique des actions
+                </a>
             @endif
         </nav>
 

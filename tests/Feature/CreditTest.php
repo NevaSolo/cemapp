@@ -10,6 +10,8 @@ use App\Models\User;
 use App\Services\CreditService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class CreditTest extends TestCase
@@ -160,7 +162,9 @@ class CreditTest extends TestCase
 
         $client->refresh();
         $this->assertSame(0, $client->dates()->count());
-        $this->assertEquals(round(1200000 * 1.0117, 2), $client->montant_accorde);
+        $this->assertEquals(0, (float) $client->montant_accorde); // crédit soldé
+        $this->assertEquals(round(1200000 * 0.0117, 2), (float) $client->observations()->where('situation', 'Anticiper')->value('penalisation'));
+        $this->post(route('client.update', $client->id))->assertSessionHasErrors('msg'); // plus rien à payer
         $this->assertSame(1, FinTerme::count());
     }
 
@@ -268,5 +272,82 @@ class CreditTest extends TestCase
 
         $this->actingAs($admin)->delete(route('utilisateurs.destroy', $agent));
         $this->assertNull($agent->fresh());
+    }
+
+    public function test_photo_et_pieces_jointes_a_lajout(): void
+    {
+        Storage::fake('local');
+
+        $client = $this->creerClient([
+            'photo' => UploadedFile::fake()->image('identite.jpg', 400, 500),
+            'pieces' => [
+                UploadedFile::fake()->image('cin-recto.jpg'),
+                UploadedFile::fake()->create('acte.pdf', 300, 'application/pdf'),
+            ],
+        ]);
+
+        $this->assertNotNull($client->photo);
+        Storage::disk('local')->assertExists($client->photo);
+        $this->assertSame(2, $client->pieces()->count());
+        $this->assertSame(['cin-recto.jpg', 'acte.pdf'], $client->pieces->pluck('nom_original')->all());
+
+        $this->get(route('client.photo', $client))->assertOk();
+        $this->get(route('client.piece', $client->pieces->first()))->assertOk();
+        $this->get(route('client.create'))->assertOk()->assertSee('acte.pdf');
+        $this->get(route('client.edit', $client->id))->assertOk()->assertSee('cin-recto.jpg');
+    }
+
+    public function test_fichiers_facultatifs_et_modifiables(): void
+    {
+        Storage::fake('local');
+        $client = $this->creerClient(['pieces' => [UploadedFile::fake()->image('a.jpg'), UploadedFile::fake()->image('b.jpg')]]);
+        $this->assertNull($client->photo); // facultative
+        [$a, $b] = $client->pieces->all();
+
+        // Ajoute une photo et une pièce, retire "a.jpg"
+        $this->put(route('client.modifier', $client->id), $this->donnees([
+            'photo' => UploadedFile::fake()->image('p.png'),
+            'pieces' => [UploadedFile::fake()->image('c.jpg')],
+            'supprimer_pieces' => [$a->id],
+        ]))->assertSessionHasNoErrors();
+
+        $client->refresh();
+        $this->assertNotNull($client->photo);
+        $this->assertSame(['b.jpg', 'c.jpg'], $client->pieces->pluck('nom_original')->all());
+        Storage::disk('local')->assertMissing($a->chemin);
+
+        // Retire la photo
+        $ancienne = $client->photo;
+        $this->put(route('client.modifier', $client->id), $this->donnees(['supprimer_photo' => 1]))->assertSessionHasNoErrors();
+        $this->assertNull($client->fresh()->photo);
+        Storage::disk('local')->assertMissing($ancienne);
+
+        // Suppression du client : fichiers effacés
+        $this->delete(route('delete.client', $client->id));
+        Storage::disk('local')->assertDirectoryEmpty('clients');
+        $this->assertSame(0, \App\Models\ClientPiece::count());
+    }
+
+    public function test_fichiers_refuses(): void
+    {
+        Storage::fake('local');
+
+        $this->actingAs($this->user)->post(route('client.add'), $this->donnees([
+            'photo' => UploadedFile::fake()->create('photo.pdf', 10, 'application/pdf'),
+            'pieces' => [UploadedFile::fake()->create('virus.exe', 10), UploadedFile::fake()->create('gros.pdf', 20000, 'application/pdf')],
+        ]))->assertSessionHasErrors(['photo', 'pieces.0', 'pieces.1']);
+
+        $this->assertSame(0, Client::count());
+    }
+
+    public function test_fichiers_reserves_aux_utilisateurs_connectes(): void
+    {
+        Storage::fake('local');
+        $client = $this->creerClient(['photo' => UploadedFile::fake()->image('x.jpg'), 'pieces' => [UploadedFile::fake()->image('y.jpg')]]);
+        $piece = $client->pieces->first();
+
+        $this->app['auth']->forgetGuards(); // simule un visiteur non connecté
+        $this->get(route('client.photo', $client))->assertRedirect(route('login'));
+        $this->get(route('client.piece', $piece))->assertRedirect(route('login'));
     }
 }

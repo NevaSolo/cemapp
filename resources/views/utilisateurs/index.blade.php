@@ -8,6 +8,19 @@
 @endsection
 
 @section('content')
+@if ($mdp = session('mot_de_passe'))
+    <div class="alert alert-warning d-flex flex-column flex-md-row align-items-md-center gap-3">
+        <i class="fas fa-key fa-lg"></i>
+        <div class="flex-grow-1">
+            <strong>Mot de passe provisoire de {{ $mdp['nom'] }}</strong> ({{ $mdp['email'] }}) :
+            <code class="fs-5 user-select-all ms-1" id="mdp-provisoire">{{ $mdp['valeur'] }}</code>
+            <div class="small">Il ne sera plus affiché. Transmettez-le en main propre ; la personne pourra le changer depuis son profil.</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-dark" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('mdp-provisoire').textContent).then(() => this.innerHTML = '<i class=&quot;fas fa-check me-1&quot;></i>Copié')">
+            <i class="far fa-copy me-1"></i>Copier
+        </button>
+    </div>
+@endif
 <div class="card">
     <div class="table-responsive">
         <table class="table table-app table-hover">
@@ -43,6 +56,12 @@
                                 <button class="btn btn-sm btn-light" type="submit">
                                     {{ $u->is_admin ? 'Retirer admin' : 'Rendre admin' }}
                                 </button>
+                            </form>
+                            <form class="d-inline" method="POST" action="{{ route('utilisateurs.motdepasse', $u) }}"
+                                  data-confirm="Attribuer un nouveau mot de passe provisoire à {{ $u->name }} ? L'ancien ne fonctionnera plus et ses sessions seront fermées."
+                                  data-confirm-ok="Réinitialiser">
+                                @csrf
+                                <button class="btn btn-sm btn-light btn-icon" type="submit" title="Nouveau mot de passe (oubli)"><i class="fas fa-key"></i></button>
                             </form>
                             <form class="d-inline" method="POST" action="{{ route('utilisateurs.destroy', $u) }}"
                                   data-confirm="Supprimer le compte de {{ $u->name }} ? Il ne pourra plus se connecter." data-confirm-ok="Supprimer">

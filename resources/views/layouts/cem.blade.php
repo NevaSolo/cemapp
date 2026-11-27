@@ -8,7 +8,7 @@
     <link rel="icon" href="{{ asset('assets/img/Logo.png') }}">
     <link rel="stylesheet" href="{{ asset('assets/bootstrap/css/bootstrap.min.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/fonts/fontawesome-all.min.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/css/app.css') }}?v=5">
+    <link rel="stylesheet" href="{{ asset('assets/css/app.css') }}?v=9">
     @stack('styles')
 </head>
 <body>
@@ -55,8 +55,32 @@
     </div>
 </div>
 
+{{-- Visionneuse de photos : <a href="image" data-galerie="groupe" data-titre="Légende"> --}}
+<div class="modal fade" id="galerieModal" tabindex="-1" aria-label="Visionneuse de photos" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content galerie-modal">
+            <div class="modal-header border-0">
+                <div class="min-w-0">
+                    <div class="fw-semibold text-truncate" id="galerieTitre"></div>
+                    <div class="small opacity-75" id="galerieCompteur"></div>
+                </div>
+                <div class="ms-auto d-flex align-items-center gap-1">
+                    <a href="#" class="btn btn-sm btn-dark" id="galerieOuvrir" target="_blank" rel="noopener" title="Ouvrir dans un nouvel onglet"><i class="fas fa-external-link-alt"></i></a>
+                    <a href="#" class="btn btn-sm btn-dark" id="galerieTelecharger" title="Télécharger"><i class="fas fa-download"></i></a>
+                    <button type="button" class="btn-close btn-close-white ms-2" data-bs-dismiss="modal" aria-label="Fermer"></button>
+                </div>
+            </div>
+            <div class="modal-body p-0 position-relative text-center">
+                <img src="" alt="" id="galerieImage">
+                <button type="button" class="galerie-nav prec" id="galeriePrec" aria-label="Photo précédente"><i class="fas fa-chevron-left"></i></button>
+                <button type="button" class="galerie-nav suiv" id="galerieSuiv" aria-label="Photo suivante"><i class="fas fa-chevron-right"></i></button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script src="{{ asset('assets/bootstrap/js/bootstrap.min.js') }}"></script>
-<script src="{{ asset('assets/js/app.js') }}?v=2"></script>
+<script src="{{ asset('assets/js/app.js') }}?v=3"></script>
 @stack('scripts')
 </body>
 </html>

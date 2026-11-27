@@ -1,0 +1,24 @@
+# Site Caddy de l'application CEM — à copier dans /etc/caddy/sites/credit.caddyfile (droits root) :
+#   sudo cp ~/credit/docker/credit.caddyfile /etc/caddy/sites/credit.caddyfile
+#   sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+# Caddy obtient automatiquement le certificat HTTPS.
+
+credit.75-119-136-160.nip.io {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+		-X-Powered-By
+	}
+
+	# Photos et pièces jointes (même limite que l'application)
+	request_body {
+		max_size 100MB
+	}
+
+	reverse_proxy 127.0.0.1:4360
+}

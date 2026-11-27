@@ -127,8 +127,25 @@
                         @endphp
                         <tr>
                             <td class="min-w-0">
-                                <div class="fw-semibold">{{ $client->nom_prenom_titulaire }}</div>
-                                <div class="small text-muted">{{ $client->id_client }} · Cpte {{ $client->numero_compte }}</div>
+                                <div class="d-flex align-items-center gap-2">
+                                    @if ($client->photo)
+                                        <a href="{{ route('client.photo', $client) }}?v={{ $client->updated_at?->timestamp }}" class="avatar-client avatar-zoom"
+                                           data-galerie="identite-{{ $client->id }}" data-titre="Photo d'identité · {{ $client->nom_prenom_titulaire }}" title="Agrandir la photo">
+                                            <img src="{{ route('client.photo', $client) }}?v={{ $client->updated_at?->timestamp }}" alt="Photo de {{ $client->nom_prenom_titulaire }}" loading="lazy">
+                                        </a>
+                                    @else
+                                        <span class="avatar-client" title="Pas de photo d'identité">{{ $client->initiales() }}</span>
+                                    @endif
+                                    <div class="min-w-0">
+                                        <div class="fw-semibold">{{ $client->nom_prenom_titulaire }}</div>
+                                        <div class="small text-muted">
+                                            {{ $client->id_client }} · Cpte {{ $client->numero_compte }}
+                                            @if ($client->pieces->isNotEmpty())
+                                                · <span title="Pièces jointes"><i class="fas fa-paperclip"></i> {{ $client->pieces->count() }}</span>
+                                            @endif
+                                        </div>
+                                    </div>
+                                </div>
                             </td>
                             <td><span class="badge-soft {{ strcasecmp($client->credit, 'Safidy') === 0 ? 'red' : 'blue' }}">{{ $client->credit }}</span></td>
                             <td class="text-end text-nowrap">
@@ -144,7 +161,11 @@
                             </td>
                             <td class="text-nowrap">
                                 @if (! $prochaine)
-                                    <span class="badge-soft green">Terminé</span>
+                                    @if ($client->anticipe)
+                                        <span class="badge-soft blue" title="Crédit soldé par remboursement anticipé"><i class="fas fa-forward me-1"></i>Anticipé</span>
+                                    @else
+                                        <span class="badge-soft green">Terminé</span>
+                                    @endif
                                 @elseif ($enRetard)
                                     <span class="badge-soft red" title="En retard">@datefr($prochaine->month_date)</span>
                                 @elseif ($estAujourdhui)
@@ -154,22 +175,28 @@
                                 @endif
                             </td>
                             <td class="text-end text-nowrap">
+                                @if (! $prochaine)
+                                    <span class="small text-muted me-2" title="Plus aucune échéance à payer">
+                                        <i class="fas fa-lock me-1"></i>{{ $client->anticipe ? 'Soldé par anticipation' : 'Crédit soldé' }}
+                                    </span>
+                                @else
                                 <form class="d-inline" method="POST" action="{{ route('client.update', $client->id) }}"
                                       data-confirm="Enregistrer le paiement d'une mensualité ({{ \App\Support\Format::ariary($client->mensualite) }}) pour {{ $client->nom_prenom_titulaire }} ?"
                                       data-confirm-ok="Enregistrer le paiement">
                                     @csrf
-                                    <button class="btn btn-sm btn-cem" type="submit" @disabled(! $prochaine) title="Enregistrer le paiement d'un mois">
+                                    <button class="btn btn-sm btn-cem" type="submit" title="Enregistrer le paiement d'un mois">
                                         <i class="fas fa-check"></i><span class="d-none d-xxl-inline ms-1">1 mois payé</span>
                                     </button>
                                 </form>
                                 <form class="d-inline" method="POST" action="{{ route('client.anticiper', $client->id) }}"
-                                      data-confirm="Remboursement anticipé pour {{ $client->nom_prenom_titulaire }} : toutes les échéances restantes seront soldées, avec {{ \App\Services\CreditService::TAUX_ANTICIPATION }} % de frais. Continuer ?"
+                                      data-confirm="Remboursement anticipé pour {{ $client->nom_prenom_titulaire }} : le client paie maintenant {{ \App\Support\Format::ariary(round((float) $client->montant_accorde * (1 + \App\Services\CreditService::TAUX_ANTICIPATION / 100), 2)) }} (reste {{ \App\Support\Format::ariary($client->montant_accorde) }} + {{ \App\Services\CreditService::TAUX_ANTICIPATION }} % de frais). Le crédit sera soldé et clôturé. Continuer ?"
                                       data-confirm-ok="Anticiper">
                                     @csrf
-                                    <button class="btn btn-sm btn-outline-cem" type="submit" @disabled(! $prochaine) title="Remboursement anticipé">
+                                    <button class="btn btn-sm btn-outline-cem" type="submit" title="Remboursement anticipé">
                                         <i class="fas fa-forward"></i>
                                     </button>
                                 </form>
+                                @endif
                                 <button class="btn btn-sm btn-light" type="button" data-bs-toggle="collapse" data-bs-target="#details-{{ $client->id }}"
                                         aria-expanded="false" aria-controls="details-{{ $client->id }}" title="Détails">
                                     <i class="fas fa-chevron-down"></i>
@@ -214,6 +241,38 @@
                                             <dt>État</dt><dd>{{ $client->etat ?: '—' }}</dd>
                                             <dt>Détail</dt><dd>{{ $client->detail ?: '—' }}</dd>
                                         </dl>
+                                    </div>
+                                    <div class="col-12">
+                                        <div class="form-section-title">Photo et pièces jointes ({{ $client->pieces->count() + ($client->photo ? 1 : 0) }})</div>
+                                        @if ($client->photo || $client->pieces->isNotEmpty())
+                                            @php $galerie = 'client-' . $client->id; @endphp
+                                            <div class="galerie mb-3">
+                                                @if ($client->photo)
+                                                    <a href="{{ route('client.photo', $client) }}?v={{ $client->updated_at?->timestamp }}" class="galerie-item galerie-portrait"
+                                                       data-galerie="{{ $galerie }}" data-titre="Photo d'identité · {{ $client->nom_prenom_titulaire }}">
+                                                        <img src="{{ route('client.photo', $client) }}?v={{ $client->updated_at?->timestamp }}" alt="Photo d'identité" loading="lazy">
+                                                        <span class="galerie-legende"><i class="fas fa-id-badge me-1"></i>Photo d'identité</span>
+                                                    </a>
+                                                @endif
+                                                @foreach ($client->pieces as $piece)
+                                                    @if ($piece->estImage())
+                                                        <a href="{{ route('client.piece', $piece) }}" class="galerie-item" data-galerie="{{ $galerie }}"
+                                                           data-titre="{{ $piece->nom_original }}" data-telecharger="{{ route('client.piece', ['piece' => $piece, 'telecharger' => 1]) }}">
+                                                            <img src="{{ route('client.piece', $piece) }}" alt="" loading="lazy">
+                                                            <span class="galerie-legende" title="{{ $piece->nom_original }}">{{ $piece->nom_original }}</span>
+                                                        </a>
+                                                    @else
+                                                        <a href="{{ route('client.piece', $piece) }}" target="_blank" rel="noopener" class="galerie-item galerie-fichier"
+                                                           title="Ouvrir {{ $piece->nom_original }} · {{ $piece->tailleLisible() }}">
+                                                            <i class="far {{ $piece->icone() }}"></i>
+                                                            <span class="galerie-legende">{{ $piece->nom_original }}</span>
+                                                        </a>
+                                                    @endif
+                                                @endforeach
+                                            </div>
+                                        @else
+                                            <div class="text-muted mb-3">Aucune · <a href="{{ route('client.edit', $client->id) }}">en ajouter</a></div>
+                                        @endif
                                     </div>
                                     <div class="col-12">
                                         <div class="form-section-title">Échéances restantes ({{ $restantes->count() }})</div>

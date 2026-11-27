@@ -25,4 +25,13 @@ class TrustProxies extends Middleware
         Request::HEADER_X_FORWARDED_PORT |
         Request::HEADER_X_FORWARDED_PROTO |
         Request::HEADER_X_FORWARDED_AWS_ELB;
+
+    /**
+     * Proxys de confiance, réglables par TRUSTED_PROXIES (ex. « * » derrière Caddy + Nginx en production).
+     * Sans cela, Laravel croirait être en HTTP et générerait des liens http:// sur un site en HTTPS.
+     */
+    protected function proxies()
+    {
+        return config('app.trusted_proxies') ?: $this->proxies;
+    }
 }

@@ -1,0 +1,61 @@
+# Déploiement de production : docker compose up -d --build
+# L'application n'est exposée qu'en local (127.0.0.1:4360) ; Caddy la publie en HTTPS.
+name: credit
+
+services:
+  app:
+    build: { context: ., dockerfile: docker/Dockerfile, target: app }
+    image: credit-app:latest
+    restart: unless-stopped
+    env_file: .env.production
+    environment: { RUN_MIGRATIONS: "1" }
+    volumes:
+      - fichiers:/var/www/html/storage/app
+      - logs:/var/www/html/storage/logs
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [interne]
+
+  scheduler:
+    image: credit-app:latest
+    restart: unless-stopped
+    env_file: .env.production
+    command: ["php", "artisan", "schedule:work"]
+    user: www-data
+    volumes:
+      - fichiers:/var/www/html/storage/app
+      - logs:/var/www/html/storage/logs
+    depends_on:
+      app: { condition: service_started }
+    networks: [interne]
+
+  web:
+    build: { context: ., dockerfile: docker/Dockerfile, target: web }
+    image: credit-web:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4360:80"
+    depends_on: [app]
+    networks: [interne]
+
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    env_file: .env.db
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - base:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    networks: [interne]
+
+volumes:
+  fichiers:
+  logs:
+  base:
+
+networks:
+  interne:

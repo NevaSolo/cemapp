@@ -133,6 +133,9 @@ class DonneesTestSeeder extends Seeder
             FinTerme::count(),
             Observation::count()
         ));
+
+        // Photos d'identité et pièces jointes de test
+        $this->call(PhotosTestSeeder::class);
     }
 
     /** Fiche client aléatoire (identité, caution, conditions du crédit). */

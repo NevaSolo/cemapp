@@ -83,4 +83,52 @@
         duree.addEventListener('input', maj);
         maj();
     });
+
+    // ---------- Visionneuse de photos : <a href="image" data-galerie="groupe" data-titre="…" data-telecharger="url"> ----------
+    var galerieEl = document.getElementById('galerieModal');
+    if (galerieEl && window.bootstrap) {
+        var galerie = bootstrap.Modal.getOrCreateInstance(galerieEl);
+        var gImg = document.getElementById('galerieImage');
+        var gTitre = document.getElementById('galerieTitre');
+        var gCompteur = document.getElementById('galerieCompteur');
+        var gOuvrir = document.getElementById('galerieOuvrir');
+        var gTelecharger = document.getElementById('galerieTelecharger');
+        var gPrec = document.getElementById('galeriePrec');
+        var gSuiv = document.getElementById('galerieSuiv');
+        var elements = [];
+        var position = 0;
+
+        var montrer = function (i) {
+            position = (i + elements.length) % elements.length;
+            var a = elements[position];
+            gImg.src = a.getAttribute('href');
+            gImg.alt = a.dataset.titre || '';
+            gTitre.textContent = a.dataset.titre || '';
+            gCompteur.textContent = elements.length > 1 ? (position + 1) + ' / ' + elements.length : '';
+            gOuvrir.href = a.getAttribute('href');
+            gTelecharger.href = a.dataset.telecharger || a.getAttribute('href');
+            gTelecharger.setAttribute('download', '');
+            var plusieurs = elements.length > 1;
+            gPrec.hidden = gSuiv.hidden = !plusieurs;
+        };
+
+        document.addEventListener('click', function (e) {
+            var a = e.target.closest('a[data-galerie]');
+            if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;   // Ctrl+clic : nouvel onglet
+            e.preventDefault();
+            elements = Array.prototype.slice.call(document.querySelectorAll('a[data-galerie="' + a.dataset.galerie + '"]'));
+            montrer(elements.indexOf(a));
+            galerie.show();
+        });
+
+        gPrec.addEventListener('click', function () { montrer(position - 1); });
+        gSuiv.addEventListener('click', function () { montrer(position + 1); });
+        gImg.addEventListener('click', function () { if (elements.length > 1) montrer(position + 1); });
+        document.addEventListener('keydown', function (e) {
+            if (!galerieEl.classList.contains('show') || elements.length < 2) return;
+            if (e.key === 'ArrowLeft') montrer(position - 1);
+            if (e.key === 'ArrowRight') montrer(position + 1);
+        });
+        galerieEl.addEventListener('hidden.bs.modal', function () { gImg.src = ''; });
+    }
 })();

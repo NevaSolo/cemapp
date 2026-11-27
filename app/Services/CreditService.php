@@ -174,8 +174,16 @@ class CreditService
         return null;
     }
 
+    /** Somme à encaisser pour un remboursement anticipé : reste à payer + frais. */
+    public function montantAnticipation(Client $client): float
+    {
+        return round((float) $client->montant_accorde * (1 + self::TAUX_ANTICIPATION / 100), 2);
+    }
+
     /**
-     * Remboursement anticipé : solde restant + frais, suppression des échéances restantes.
+     * Remboursement anticipé : le client paie maintenant le reste + les frais.
+     * Le crédit est soldé (reste = 0), les échéances restantes sont supprimées
+     * et le crédit est clôturé. Les frais sont conservés dans l'observation.
      */
     public function anticiper(Client $client): ?string
     {
@@ -187,8 +195,7 @@ class CreditService
         }
 
         DB::transaction(function () use ($client) {
-            $frais = round((float) $client->montant_accorde * self::TAUX_ANTICIPATION / 100, 2);
-            $totalDu = (float) $client->montant_accorde + $frais;
+            $frais = round($this->montantAnticipation($client) - (float) $client->montant_accorde, 2);
 
             Observation::create([
                 'client_id' => $client->id,
@@ -200,7 +207,10 @@ class CreditService
             ]);
 
             $client->dates()->delete();
-            $client->update(['montant_accorde' => $totalDu]);
+            $client->update([
+                'montant_accorde' => 0,                                   // crédit soldé
+                'mensualite' => $client->mois ?: $client->mensualite,     // plus de pénalité en cours
+            ]);
             $this->historique($client)?->update(['observation' => 'Anticiper']);
         });
 

@@ -73,6 +73,11 @@ return [
     'timezone' => 'Indian/Antananarivo',
 
     /*
+    | Proxys de confiance (Caddy / Nginx devant l'application) : « * » ou liste d'IP séparées par des virgules.
+    */
+    'trusted_proxies' => env('TRUSTED_PROXIES') === '*' ? '*' : (env('TRUSTED_PROXIES') ? explode(',', env('TRUSTED_PROXIES')) : null),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
     |--------------------------------------------------------------------------

@@ -132,7 +132,10 @@ class StatistiqueController extends Controller
 
     public function deleteFinTerme($id)
     {
-        FinTerme::findOrFail($id)->delete();
+        $fiche = FinTerme::findOrFail($id);
+        $fiche->delete();
+        \App\Services\Journal::enregistrer('fin_terme.suppression',
+            "Suppression de la fiche fin de terme de {$fiche->nom_prenom_titulaire} ({$fiche->id_client}).", $fiche);
 
         return back()->with('success', 'Fiche « fin de terme » supprimée.');
     }
