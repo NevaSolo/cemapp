@@ -14,6 +14,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // Compteurs de relances calculés une seule fois par requête (cloche, menu, tableau de bord)
+        $this->app->scoped(\App\Services\Recouvrement::class);
         //
     }
 

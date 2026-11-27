@@ -9,6 +9,8 @@ use App\Models\Observation;
 use App\Services\CreditService;
 use App\Services\FichiersClient;
 use App\Services\Journal;
+use App\Services\Recouvrement;
+use App\Support\Telephone;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -41,7 +43,7 @@ class ClientController extends Controller
         $typeCredit = $request->input('credit');
 
         $clients = Client::withCount(['observations as anticipe' => fn ($q) => $q->where('situation', CreditService::OBS_ANTICIPE)])
-            ->with(['pieces', 'dates' => fn ($q) => $q->where('situation', CreditService::SITUATION_A_PAYER)->orderBy('month_date')])
+            ->with(['pieces', 'relances', 'dates' => fn ($q) => $q->where('situation', CreditService::SITUATION_A_PAYER)->orderBy('month_date')])
             ->recherche($recherche)
             ->when($typeCredit, fn ($q) => $q->where('credit', $typeCredit))
             ->orderBy('nom_prenom_titulaire')
@@ -68,8 +70,15 @@ class ClientController extends Controller
 
         $typesCredit = Client::query()->distinct()->orderBy('credit')->pluck('credit');
 
+        // Résumé des relances : affiché à la première ouverture du jour
+        $resumeDuJour = null;
+        if ($request->session()->get('resume_vu') !== $aujourdhui->toDateString()) {
+            $request->session()->put('resume_vu', $aujourdhui->toDateString());
+            $resumeDuJour = app(Recouvrement::class)->compteurs();
+        }
+
         return view('client.create', compact(
-            'clients', 'echeancesDuJour', 'echeancesEnRetard', 'stats', 'recherche', 'typeCredit', 'typesCredit'
+            'clients', 'echeancesDuJour', 'echeancesEnRetard', 'stats', 'recherche', 'typeCredit', 'typesCredit', 'resumeDuJour'
         ));
     }
 
@@ -91,7 +100,7 @@ class ClientController extends Controller
 
     public function addClient(Request $request)
     {
-        $data = $request->validate($this->regles(nouveau: true), $this->messages(), $this->attributs());
+        $data = $this->avecTelephones($request->validate($this->regles(nouveau: true), $this->messages(), $this->attributs()));
 
         $client = DB::transaction(function () use ($data, $request) {
             $data['date_fin_echeance'] = CreditService::dateFinEcheance($data['date_debut_echeance'], $data['duree']);
@@ -133,7 +142,7 @@ class ClientController extends Controller
     public function modifier(Request $request, $id)
     {
         $client = Client::findOrFail($id);
-        $data = $request->validate($this->regles(nouveau: false, ignorerId: $client->id), $this->messages(), $this->attributs());
+        $data = $this->avecTelephones($request->validate($this->regles(nouveau: false, ignorerId: $client->id), $this->messages(), $this->attributs()));
 
         DB::transaction(function () use ($client, $data, $request) {
             $avant = $client->getRawOriginal();
@@ -379,10 +388,12 @@ class ClientController extends Controller
             'date_debut_echeance' => $dateDebut,
             'nom_prenom_titulaire' => 'required|string|max:255',
             'adresse_titulaire' => 'required|string|max:255',
+            'telephone' => 'nullable|string|max:50',
             'date_naissance' => 'nullable|date|before:today',
             'credit' => 'required|string|max:255',
             'nom_prenom_caution' => 'required|string|max:255',
             'adresse_caution' => 'required|string|max:255',
+            'telephone_caution' => 'nullable|string|max:50',
             'lien' => 'nullable|string|max:255',
             'montant_demande' => 'required|numeric|min:0',
             'montant_accorde' => 'required|numeric|min:0',
@@ -398,6 +409,15 @@ class ClientController extends Controller
             'etat' => 'nullable|string|max:255',
             'detail' => 'nullable|string|max:255',
         ] + FichiersClient::regles();
+    }
+
+    /** Met les numéros au format « 033 12 345 67 » ; à défaut, reprend celui tapé dans l'adresse. */
+    private function avecTelephones(array $data): array
+    {
+        $data['telephone'] = Telephone::normaliser($data['telephone'] ?? null) ?? Telephone::extraire($data['adresse_titulaire'] ?? null);
+        $data['telephone_caution'] = Telephone::normaliser($data['telephone_caution'] ?? null) ?? Telephone::extraire($data['adresse_caution'] ?? null);
+
+        return $data;
     }
 
     private function reglesAncien(): array
@@ -460,6 +480,8 @@ class ClientController extends Controller
             'date_fin_echeance' => 'date de fin d\'échéance',
             'nom_prenom_titulaire' => 'nom et prénom du titulaire',
             'adresse_titulaire' => 'adresse du titulaire',
+            'telephone' => 'téléphone',
+            'telephone_caution' => 'téléphone de la caution',
             'date_naissance' => 'date de naissance',
             'credit' => 'crédit',
             'nom_prenom_caution' => 'nom et prénom de la caution',

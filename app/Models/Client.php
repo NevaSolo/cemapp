@@ -10,8 +10,8 @@ class Client extends Model
 
     protected $fillable = [
         'id_client', 'numero_compte', 'idp', 'date_debut_echeance',
-        'nom_prenom_titulaire', 'adresse_titulaire', 'date_naissance', 'credit',
-        'nom_prenom_caution', 'adresse_caution',
+        'nom_prenom_titulaire', 'adresse_titulaire', 'telephone', 'date_naissance', 'credit',
+        'nom_prenom_caution', 'adresse_caution', 'telephone_caution',
         'montant_demande', 'montant_accorde', 'montant', 'mensualite', 'mois', 'date_fin_echeance',
         'duree', 'etat', 'garantie', 'detail', 'profession', 'statut', 'entreprise', 'anciennete', 'encours', 'lien', 'penalisation', 'derniere_penalisation',
     ];
@@ -25,6 +25,30 @@ class Client extends Model
     public function pieces()
     {
         return $this->hasMany(ClientPiece::class)->orderBy('id');
+    }
+
+    /** Actions de recouvrement (appels, visites, promesses...), les plus récentes d'abord. */
+    public function relances()
+    {
+        return $this->hasMany(Relance::class)->latest()->latest('id');
+    }
+
+    public function derniereRelance()
+    {
+        return $this->hasOne(Relance::class)->latestOfMany();
+    }
+
+    /** Promesse de paiement en attente la plus récente. */
+    public function promesseEnCours()
+    {
+        return $this->hasOne(Relance::class)->ofMany(['id' => 'max'], function ($q) {
+            $q->where('type', 'promesse')->where('statut_promesse', Relance::EN_ATTENTE);
+        });
+    }
+
+    public function contacteAujourdhui(): bool
+    {
+        return (bool) $this->derniereRelance?->created_at?->isToday();
     }
 
     public function observations()

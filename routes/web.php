@@ -3,6 +3,7 @@
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\FichierClientController;
 use App\Http\Controllers\JournalController;
+use App\Http\Controllers\RelanceController;
 use App\Http\Controllers\StatistiqueController;
 use App\Http\Controllers\UtilisateurController;
 use Illuminate\Support\Facades\Route;
@@ -25,6 +26,9 @@ Route::middleware([
     config('jetstream.auth_session'),
     'verified',
 ])->group(function () {
+
+    // Mon profil : informations et changement de mot de passe (formulaire Fortify user-password.update)
+    Route::view('/profil', 'profil')->name('profil');
 
     // Crédits en cours (tableau de bord)
     Route::get('/dashboard', [ClientController::class, 'createForm'])->name('client.create');
@@ -49,6 +53,10 @@ Route::middleware([
     Route::post('/client/{id}/payer', [ClientController::class, 'update'])->name('client.update');
     Route::post('/client/{id}/anticiper', [ClientController::class, 'anticiper'])->name('client.anticiper');
     Route::get('/client/{id}/dates', [ClientController::class, 'getDates'])->name('client.dates');
+
+    // Recouvrement : clients à relancer et actions notées par les agents
+    Route::get('/relances', [RelanceController::class, 'index'])->name('relances.index');
+    Route::post('/clients/{client}/relances', [RelanceController::class, 'store'])->name('relances.store');
 
     // Observations
     Route::get('/observation', [ClientController::class, 'show'])->name('client.observation');

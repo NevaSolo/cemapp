@@ -8,7 +8,7 @@
     <link rel="icon" href="{{ asset('assets/img/Logo.png') }}">
     <link rel="stylesheet" href="{{ asset('assets/bootstrap/css/bootstrap.min.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/fonts/fontawesome-all.min.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/css/app.css') }}?v=9">
+    <link rel="stylesheet" href="{{ asset('assets/css/app.css') }}?v=12">
     @stack('styles')
 </head>
 <body>
@@ -28,6 +28,29 @@
             </div>
             <div class="ms-auto d-flex align-items-center gap-2">
                 @yield('actions')
+                @auth
+                    @php $notifs = app(\App\Services\Recouvrement::class)->compteurs(); @endphp
+                    <div class="dropdown">
+                        <button class="btn btn-light cloche" type="button" data-bs-toggle="dropdown" aria-expanded="false"
+                                aria-label="Notifications : {{ $notifs['urgent'] }} client(s) à relancer" title="Clients à relancer">
+                            <i class="fas fa-bell"></i>
+                            @if ($notifs['urgent'] > 0)<span class="cloche-badge">{{ $notifs['urgent'] > 99 ? '99+' : $notifs['urgent'] }}</span>@endif
+                        </button>
+                        <div class="dropdown-menu dropdown-menu-end cloche-menu shadow">
+                            <div class="cloche-entete">Recouvrement · aujourd'hui</div>
+                            @foreach (['retard', 'aujourdhui', 'promesses', 'bientot'] as $cle)
+                                @php [$libelle, $icone, $couleur] = \App\Services\Recouvrement::ONGLETS[$cle]; @endphp
+                                <a class="dropdown-item cloche-ligne" href="{{ route('relances.index', ['onglet' => $cle]) }}">
+                                    <span class="cloche-icone {{ $notifs[$cle] ? $couleur : 'gray' }}"><i class="fas {{ $icone }}"></i></span>
+                                    <span class="flex-grow-1">{{ $libelle }}</span>
+                                    <strong>{{ $notifs[$cle] }}</strong>
+                                </a>
+                            @endforeach
+                            <div class="dropdown-divider"></div>
+                            <a class="dropdown-item text-center small fw-semibold" href="{{ route('relances.index') }}" style="color: var(--cem)">Ouvrir la liste à relancer</a>
+                        </div>
+                    </div>
+                @endauth
             </div>
         </header>
 
@@ -55,6 +78,8 @@
     </div>
 </div>
 
+@auth @include('partials.relance-modal') @endauth
+
 {{-- Visionneuse de photos : <a href="image" data-galerie="groupe" data-titre="Légende"> --}}
 <div class="modal fade" id="galerieModal" tabindex="-1" aria-label="Visionneuse de photos" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered">
@@ -80,7 +105,7 @@
 </div>
 
 <script src="{{ asset('assets/bootstrap/js/bootstrap.min.js') }}"></script>
-<script src="{{ asset('assets/js/app.js') }}?v=3"></script>
+<script src="{{ asset('assets/js/app.js') }}?v=4"></script>
 @stack('scripts')
 </body>
 </html>

@@ -8,6 +8,24 @@
 @endsection
 
 @section('content')
+    {{-- Résumé du jour (notification à la première ouverture de la journée) --}}
+    @if ($resumeDuJour && ($resumeDuJour['urgent'] || $resumeDuJour['bientot']))
+        <div class="resume-jour mb-4">
+            <div class="resume-icone"><i class="fas fa-bell"></i></div>
+            <div class="flex-grow-1">
+                <div class="fw-bold">Bonjour {{ \Illuminate\Support\Str::before(auth()->user()->name, ' ') }}, voici les relances du jour</div>
+                <div class="resume-chiffres">
+                    @if ($resumeDuJour['retard'])<a href="{{ route('relances.index', ['onglet' => 'retard']) }}"><b>{{ $resumeDuJour['retard'] }}</b> client(s) en retard</a>@endif
+                    @if ($resumeDuJour['aujourdhui'])<a href="{{ route('relances.index', ['onglet' => 'aujourdhui']) }}"><b>{{ $resumeDuJour['aujourdhui'] }}</b> échéance(s) aujourd'hui</a>@endif
+                    @if ($resumeDuJour['promesses'])<a href="{{ route('relances.index', ['onglet' => 'promesses']) }}"><b>{{ $resumeDuJour['promesses'] }}</b> promesse(s) à vérifier</a>@endif
+                    @if ($resumeDuJour['bientot'])<a href="{{ route('relances.index', ['onglet' => 'bientot']) }}"><b>{{ $resumeDuJour['bientot'] }}</b> échéance(s) dans les {{ \App\Services\Recouvrement::JOURS_PROCHE }} jours</a>@endif
+                </div>
+            </div>
+            <a href="{{ route('relances.index') }}" class="btn btn-cem text-nowrap"><i class="fas fa-phone-alt me-1"></i>Voir la liste</a>
+            <button type="button" class="btn-close ms-1" aria-label="Fermer" onclick="this.closest('.resume-jour').remove()"></button>
+        </div>
+    @endif
+
     {{-- Indicateurs --}}
     <div class="row g-3 mb-4">
         <div class="col-6 col-xl-3">
@@ -45,7 +63,9 @@
                     <ul class="list-group list-group-flush">
                         @forelse ($echeancesDuJour as $e)
                             <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                                <span class="text-truncate"><strong>{{ $e->client?->id_client }}</strong> · {{ $e->client?->nom_prenom_titulaire }}</span>
+                                <span class="text-truncate"><strong>{{ $e->client?->id_client }}</strong> · {{ $e->client?->nom_prenom_titulaire }}
+                                    @if ($e->client?->telephone)<a href="{{ \App\Support\Telephone::lien($e->client->telephone) }}" class="small text-muted ms-1 text-decoration-none"><i class="fas fa-phone-alt"></i> {{ $e->client->telephone }}</a>@endif
+                                </span>
                                 <span class="text-nowrap">@ar($e->client?->mensualite)</span>
                             </li>
                         @empty
@@ -60,7 +80,9 @@
                     <ul class="list-group list-group-flush" style="max-height: 260px; overflow-y: auto;">
                         @forelse ($echeancesEnRetard as $e)
                             <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
-                                <span class="text-truncate"><strong>{{ $e->client?->id_client }}</strong> · {{ $e->client?->nom_prenom_titulaire }}</span>
+                                <span class="text-truncate"><strong>{{ $e->client?->id_client }}</strong> · {{ $e->client?->nom_prenom_titulaire }}
+                                    @if ($e->client?->telephone)<a href="{{ \App\Support\Telephone::lien($e->client->telephone) }}" class="small text-muted ms-1 text-decoration-none"><i class="fas fa-phone-alt"></i> {{ $e->client->telephone }}</a>@endif
+                                </span>
                                 <span class="badge-soft red text-nowrap">@datefr($e->month_date) · {{ \Carbon\Carbon::parse($e->month_date)->diffInDays(today()) }} j</span>
                             </li>
                         @empty
@@ -110,7 +132,7 @@
                         <th>Crédit</th>
                         <th class="text-end">Mensualité</th>
                         <th class="text-end">Reste</th>
-                        <th style="min-width: 140px">Progression</th>
+                        <th style="min-width: 110px">Progression</th>
                         <th>Prochaine échéance</th>
                         <th class="text-end">Actions</th>
                     </tr>
@@ -185,7 +207,7 @@
                                       data-confirm-ok="Enregistrer le paiement">
                                     @csrf
                                     <button class="btn btn-sm btn-cem" type="submit" title="Enregistrer le paiement d'un mois">
-                                        <i class="fas fa-check"></i><span class="d-none d-xxl-inline ms-1">1 mois payé</span>
+                                        <i class="fas fa-check"></i><span class="d-none texte-xl ms-1">1 mois payé</span>
                                     </button>
                                 </form>
                                 <form class="d-inline" method="POST" action="{{ route('client.anticiper', $client->id) }}"
@@ -212,9 +234,10 @@
                                             <dt>IDP</dt><dd>{{ $client->idp }}</dd>
                                             <dt>Date de naissance</dt><dd>@datefr($client->date_naissance)</dd>
                                             <dt>Adresse</dt><dd>{{ $client->adresse_titulaire }}</dd>
+                                            <dt>Téléphone</dt><dd>@if ($client->telephone)<a href="{{ \App\Support\Telephone::lien($client->telephone) }}">{{ $client->telephone }}</a>@else — @endif</dd>
                                             <dt>Profession</dt><dd>{{ $client->profession ?: '—' }}</dd>
                                             <dt>Entreprise</dt><dd>{{ $client->entreprise ?: '—' }}</dd>
-                                            <dt>Statut</dt><dd>{{ $client->statut ?: '—' }}</dd>
+                                            <dt>Statut</dt><dd>{{ $client->statut ? ucfirst($client->statut) : '—' }}</dd>
                                             <dt>Ancienneté</dt><dd>{{ $client->anciennete ?: '—' }}</dd>
                                             <dt>Banque en cours</dt><dd>{{ $client->encours ?: '—' }}</dd>
                                         </dl>
@@ -236,9 +259,10 @@
                                         <dl class="kv">
                                             <dt>Caution</dt><dd>{{ $client->nom_prenom_caution }}</dd>
                                             <dt>Adresse</dt><dd>{{ $client->adresse_caution }}</dd>
+                                            <dt>Téléphone</dt><dd>@if ($client->telephone_caution)<a href="{{ \App\Support\Telephone::lien($client->telephone_caution) }}">{{ $client->telephone_caution }}</a>@else — @endif</dd>
                                             <dt>Lien</dt><dd>{{ $client->lien ?: '—' }}</dd>
                                             <dt>Garantie</dt><dd>{{ $client->garantie ?: '—' }}</dd>
-                                            <dt>État</dt><dd>{{ $client->etat ?: '—' }}</dd>
+                                            <dt>État</dt><dd>{{ ['Bonne etat' => 'Bon état', 'moyenne_etat' => 'État moyen', 'mauvaise_etat' => 'Mauvais état'][$client->etat] ?? ($client->etat ?: '—') }}</dd>
                                             <dt>Détail</dt><dd>{{ $client->detail ?: '—' }}</dd>
                                         </dl>
                                     </div>
@@ -273,6 +297,31 @@
                                         @else
                                             <div class="text-muted mb-3">Aucune · <a href="{{ route('client.edit', $client->id) }}">en ajouter</a></div>
                                         @endif
+                                    </div>
+                                    <div class="col-12">
+                                        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                                            <div class="form-section-title mb-0">Suivi du recouvrement ({{ $client->relances->count() }})</div>
+                                            @include('partials.bouton-relance', ['client' => $client])
+                                        </div>
+                                        @forelse ($client->relances->take(5) as $r)
+                                            <div class="relance-histo">
+                                                <span class="badge-soft {{ $r->couleur() }} text-nowrap"><i class="fas {{ $r->icone() }} me-1"></i>{{ $r->libelle() }}</span>
+                                                <span class="text-muted small text-nowrap">{{ $r->created_at->format('d/m/Y H:i') }} · {{ $r->user_nom }}</span>
+                                                @if ($r->type === 'promesse')
+                                                    <span class="small {{ $r->promesseNonTenue() ? 'text-danger' : ($r->statut_promesse === 'tenue' ? 'text-success' : '') }}">
+                                                        paiera le @datefr($r->promesse_date){{ $r->promesse_montant ? ' · ' . \App\Support\Format::ariary($r->promesse_montant) : '' }}
+                                                        — {{ $r->statut_promesse === 'tenue' ? 'tenue ✓' : ($r->promesseNonTenue() ? 'non tenue' : 'en attente') }}
+                                                    </span>
+                                                @endif
+                                                @if ($r->commentaire)<span class="small">« {{ $r->commentaire }} »</span>@endif
+                                            </div>
+                                        @empty
+                                            <div class="text-muted mb-3">Aucune relance notée.</div>
+                                        @endforelse
+                                        @if ($client->relances->count() > 5)
+                                            <a href="{{ route('relances.index', ['onglet' => 'retard', 'search' => $client->id_client]) }}" class="small">Voir les {{ $client->relances->count() }} relances</a>
+                                        @endif
+                                        <div class="mb-3"></div>
                                     </div>
                                     <div class="col-12">
                                         <div class="form-section-title">Échéances restantes ({{ $restantes->count() }})</div>

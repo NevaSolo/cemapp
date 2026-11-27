@@ -63,7 +63,8 @@
                             @include('client.partials.input', ['name' => 'numero_compte', 'label' => 'Numéro de compte', 'req' => true, 'col' => 'col-md-4'])
                             @include('client.partials.input', ['name' => 'nom_prenom_titulaire', 'label' => 'Nom et prénom', 'req' => true, 'col' => 'col-md-8'])
                             @include('client.partials.input', ['name' => 'date_naissance', 'label' => 'Date de naissance', 'inputType' => 'date', 'col' => 'col-md-4'])
-                            @include('client.partials.input', ['name' => 'adresse_titulaire', 'label' => 'Adresse et contact', 'req' => true, 'col' => 'col-12'])
+                            @include('client.partials.input', ['name' => 'adresse_titulaire', 'label' => 'Adresse', 'req' => true, 'col' => 'col-md-8'])
+                            @include('client.partials.input', ['name' => 'telephone', 'label' => 'Téléphone', 'col' => 'col-md-4', 'inputType' => 'tel', 'placeholder' => '034 12 345 67'])
                         </div>
                     </div>
                 </div>
@@ -92,7 +93,8 @@
                     <div class="row g-3">
                         @include('client.partials.input', ['name' => 'nom_prenom_caution', 'label' => 'Nom et prénom de la caution', 'req' => true, 'col' => 'col-md-6'])
                         @include('client.partials.input', ['name' => 'lien', 'label' => 'Lien avec le débiteur', 'col' => 'col-md-6'])
-                        @include('client.partials.input', ['name' => 'adresse_caution', 'label' => 'Adresse et contact de la caution', 'req' => true, 'col' => 'col-12'])
+                        @include('client.partials.input', ['name' => 'adresse_caution', 'label' => 'Adresse de la caution', 'req' => true, 'col' => 'col-md-8'])
+                        @include('client.partials.input', ['name' => 'telephone_caution', 'label' => 'Téléphone de la caution', 'col' => 'col-md-4', 'inputType' => 'tel', 'placeholder' => '033 12 345 67'])
                     </div>
                 </div>
             </div>

@@ -144,4 +144,18 @@ class JournalTest extends TestCase
         $this->assertSame(1, JournalAction::where('action', 'utilisateur.motdepasse')->count());
         $this->assertStringNotContainsString($provisoire, JournalAction::where('action', 'utilisateur.motdepasse')->value('description'));
     }
+
+    public function test_agent_change_son_mot_de_passe_depuis_mon_profil(): void
+    {
+        $this->actingAs($this->agent)->get(route('profil'))->assertOk()->assertSee('Changer mon mot de passe');
+
+        $this->from(route('profil'))->put(route('user-password.update'), [
+            'current_password' => 'faux', 'password' => 'NouveauMdp2026', 'password_confirmation' => 'NouveauMdp2026',
+        ])->assertSessionHasErrorsIn('updatePassword', ['current_password' => 'Le mot de passe actuel est incorrect.']);
+
+        $this->from(route('profil'))->put(route('user-password.update'), [
+            'current_password' => 'password', 'password' => 'NouveauMdp2026', 'password_confirmation' => 'NouveauMdp2026',
+        ])->assertRedirect(route('profil'))->assertSessionHas('status', 'password-updated');
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('NouveauMdp2026', $this->agent->fresh()->password));
+    }
 }

@@ -136,6 +136,7 @@ class DonneesTestSeeder extends Seeder
 
         // Photos d'identité et pièces jointes de test
         $this->call(PhotosTestSeeder::class);
+        $this->call(RelancesTestSeeder::class);
     }
 
     /** Fiche client aléatoire (identité, caution, conditions du crédit). */
@@ -158,11 +159,13 @@ class DonneesTestSeeder extends Seeder
             'idp' => sprintf('IDP-%06d', 200000 + $this->seq),
             'date_debut_echeance' => $debut->toDateString(),
             'nom_prenom_titulaire' => $nom,
-            'adresse_titulaire' => 'Lot ' . mt_rand(1, 250) . ' ' . $this->pick($this->quartiers) . ', Fianarantsoa · 03' . $this->pick([2, 3, 4]) . ' ' . mt_rand(10, 99) . ' ' . mt_rand(100, 999) . ' ' . mt_rand(10, 99),
+            'adresse_titulaire' => 'Lot ' . mt_rand(1, 250) . ' ' . $this->pick($this->quartiers) . ', Fianarantsoa · ' . ($tel = $this->telephone()),
+            'telephone' => $tel,
             'date_naissance' => Carbon::create(mt_rand(1960, 2003), mt_rand(1, 12), mt_rand(1, 28))->toDateString(),
             'credit' => $credit,
             'nom_prenom_caution' => $this->pick($this->noms) . ' ' . $this->pick($this->prenoms),
             'adresse_caution' => 'Lot ' . mt_rand(1, 250) . ' ' . $this->pick($this->quartiers) . ', Fianarantsoa',
+            'telephone_caution' => mt_rand(1, 100) <= 80 ? $this->telephone() : null,
             'lien' => $this->pick($this->liens),
             'montant_demande' => $demande,
             'montant_accorde' => $accorde,
@@ -177,6 +180,11 @@ class DonneesTestSeeder extends Seeder
             'etat' => $entrepreneur ? $this->pick($this->etats) : null,
             'detail' => $entrepreneur ? 'Estimation ' . number_format($accorde * mt_rand(12, 25) / 10, 0, ',', ' ') . ' Ar' : null,
         ];
+    }
+
+    private function telephone(): string
+    {
+        return '03' . $this->pick([2, 3, 4, 8]) . ' ' . mt_rand(10, 99) . ' ' . mt_rand(100, 999) . ' ' . mt_rand(10, 99);
     }
 
     private function pick(array $liste)

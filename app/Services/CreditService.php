@@ -169,6 +169,7 @@ class CreditService
             ]);
         });
 
+        app(Recouvrement::class)->marquerPromessesTenues($client);
         $this->cloturerSiTermine($client->fresh());
 
         return null;
@@ -214,6 +215,7 @@ class CreditService
             $this->historique($client)?->update(['observation' => 'Anticiper']);
         });
 
+        app(Recouvrement::class)->marquerPromessesTenues($client);
         $this->cloturerSiTermine($client->fresh());
 
         return null;

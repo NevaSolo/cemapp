@@ -131,4 +131,50 @@
         });
         galerieEl.addEventListener('hidden.bs.modal', function () { gImg.src = ''; });
     }
+
+    // ---------- Fenêtre « Noter une relance » : boutons [data-relance] ----------
+    var relanceEl = document.getElementById('relanceModal');
+    if (relanceEl && window.bootstrap) {
+        var relanceModal = bootstrap.Modal.getOrCreateInstance(relanceEl);
+        var relanceForm = document.getElementById('relanceForm');
+        var blocPromesse = document.getElementById('relancePromesse');
+        var datePromesse = document.getElementById('promesse_date');
+        var montantPromesse = document.getElementById('promesse_montant');
+        var lienTel = document.getElementById('relanceTel');
+
+        var majType = function () {
+            var choisi = relanceForm.querySelector('input[name=type]:checked');
+            var promesse = choisi && choisi.value === 'promesse';
+            blocPromesse.classList.toggle('d-none', !promesse);
+            datePromesse.required = promesse;
+        };
+        relanceForm.querySelectorAll('input[name=type]').forEach(function (r) { r.addEventListener('change', majType); });
+
+        document.addEventListener('click', function (e) {
+            var b = e.target.closest('[data-relance]');
+            if (!b) return;
+            relanceForm.reset();
+            relanceForm.action = b.dataset.relance;
+            document.getElementById('relanceClient').textContent = b.dataset.relanceNom || '';
+            montantPromesse.value = b.dataset.relanceMontant || '';
+            var tel = b.dataset.relanceTel;
+            lienTel.classList.toggle('d-none', !tel);
+            if (tel) {
+                lienTel.querySelector('span').textContent = 'Appeler ' + tel;
+                lienTel.href = 'tel:+261' + tel.replace(/\D/g, '').replace(/^0/, '');
+            }
+            majType();
+            relanceModal.show();
+        });
+
+        relanceForm.addEventListener('submit', function (e) {
+            if (datePromesse.required && !datePromesse.value) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                datePromesse.classList.add('is-invalid');
+                datePromesse.focus();
+            }
+        }, true);
+        datePromesse.addEventListener('input', function () { datePromesse.classList.remove('is-invalid'); });
+    }
 })();

@@ -8,7 +8,7 @@
     <link rel="icon" href="{{ asset('assets/img/Logo.png') }}">
     <link rel="stylesheet" href="{{ asset('assets/bootstrap/css/bootstrap.min.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/fonts/fontawesome-all.min.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/css/app.css') }}?v=9">
+    <link rel="stylesheet" href="{{ asset('assets/css/app.css') }}?v=10">
 </head>
 <body class="auth-page">
 <div class="auth-shell">
