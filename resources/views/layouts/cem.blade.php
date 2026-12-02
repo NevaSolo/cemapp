@@ -8,7 +8,7 @@
     <link rel="icon" href="{{ asset('assets/img/Logo.png') }}">
     <link rel="stylesheet" href="{{ asset('assets/bootstrap/css/bootstrap.min.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/fonts/fontawesome-all.min.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/css/app.css') }}?v=13">
+    <link rel="stylesheet" href="{{ asset('assets/css/app.css') }}?v=17">
     @stack('styles')
 </head>
 <body>

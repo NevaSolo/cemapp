@@ -95,12 +95,19 @@ class ClientController extends Controller
         return view('client.register', ['produits' => ProduitCredit::actifs()->get()]);
     }
 
-    public function nouveau(ProduitCredit $produit)
+    public function nouveau(Request $request, ProduitCredit $produit)
     {
         abort_unless($produit->actif, 404);
 
+        // Montant et durée repris du simulateur de la page de choix
+        $montant = $request->integer('montant') > 0 ? $request->integer('montant') : null;
+        $duree = $request->integer('duree') > 0 ? min(600, $request->integer('duree')) : null;
+
         return view('client.form', [
-            'client' => new Client(['credit' => $produit->nom, 'taux_interet' => $produit->taux_annuel]),
+            'client' => new Client([
+                'credit' => $produit->nom, 'taux_interet' => $produit->taux_annuel,
+                'montant_demande' => $montant, 'montant_accorde' => $montant, 'duree' => $duree,
+            ]),
             'produit' => $produit,
         ]);
     }

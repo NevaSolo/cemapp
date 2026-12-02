@@ -145,4 +145,13 @@ class InteretsTest extends TestCase
         $this->assertEquals(21.90, $roso->fresh()->taux_annuel);
         $this->assertSame(1, JournalAction::where('action', 'produit.modification')->count());
     }
+
+    public function test_simulateur_et_formulaire_pre_rempli(): void
+    {
+        $this->actingAs($this->agent)->get(route('registerr'))->assertOk()
+            ->assertSee('Simulation pour le client')->assertSee('data-taux="26.40"', false);
+
+        $this->get(route('client.nouveau', ['produit' => 'mihary', 'montant' => 2000000, 'duree' => 24]))->assertOk()
+            ->assertSee('value="2000000"', false)->assertSee('value="24"', false)->assertSee('value="24.00"', false);
+    }
 }

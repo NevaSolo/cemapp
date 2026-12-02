@@ -11,7 +11,7 @@
             'date_debut_echeance', 'date_naissance' => $client->$champ ? \Carbon\Carbon::parse($client->$champ)->toDateString() : null,
             default => $client->$champ,
         }
-        : $defaut);
+        : ($client->$champ ?? $defaut));
 @endphp
 @extends('layouts.cem')
 

@@ -59,8 +59,8 @@
         <div class="row g-3 mb-4">
             <div class="col-lg-6">
                 <div class="card h-100">
-                    <div class="card-header"><i class="fas fa-calendar-day text-success me-2"></i>Versements prévus aujourd'hui</div>
-                    <ul class="list-group list-group-flush">
+                    <div class="card-header"><i class="fas fa-calendar-day text-success me-2"></i>Versements prévus aujourd'hui @if ($echeancesDuJour->count())<span class="text-muted fw-normal">({{ $echeancesDuJour->count() }})</span>@endif</div>
+                    <ul class="list-group list-group-flush" style="max-height: 260px; overflow-y: auto;">
                         @forelse ($echeancesDuJour as $e)
                             <li class="list-group-item d-flex justify-content-between align-items-center gap-2">
                                 <span class="text-truncate"><strong>{{ $e->client?->id_client }}</strong> · {{ $e->client?->nom_prenom_titulaire }}
@@ -76,7 +76,7 @@
             </div>
             <div class="col-lg-6">
                 <div class="card h-100">
-                    <div class="card-header"><i class="fas fa-exclamation-triangle text-danger me-2"></i>Échéances en retard</div>
+                    <div class="card-header"><i class="fas fa-exclamation-triangle text-danger me-2"></i>Échéances en retard @if ($echeancesEnRetard->count())<span class="text-muted fw-normal">({{ $echeancesEnRetard->count() }})</span>@endif</div>
                     <ul class="list-group list-group-flush" style="max-height: 260px; overflow-y: auto;">
                         @forelse ($echeancesEnRetard as $e)
                             <li class="list-group-item d-flex justify-content-between align-items-center gap-2">

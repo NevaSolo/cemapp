@@ -543,11 +543,36 @@ tr.relance-faite td { background: #f6fbf8; }
 .calcul-credit strong { text-align: right; }
 .calcul-mensualite { background: #f8f9fa; }
 .calcul-mensualite strong { color: var(--cem); font-size: 1.1rem; }
-.produit-carte { display: flex; flex-direction: column; gap: .35rem; padding: 1.4rem; height: 100%; text-decoration: none; color: inherit; }
-.produit-carte:hover { border-color: var(--cem); box-shadow: 0 8px 22px rgba(229, 0, 6, .12); color: inherit; }
-.produit-nom { font-size: 1.25rem; font-weight: 800; }
-.produit-taux { font-size: 2rem; font-weight: 800; color: var(--cem); line-height: 1.1; }
-.produit-taux small { font-size: .85rem; font-weight: 600; color: var(--app-muted); }
+.simulateur { border: 1px solid #f6c3c5; background: linear-gradient(100deg, #fff 30%, var(--cem-soft) 100%); }
+.simulateur-titre { font-weight: 800; font-size: 1.1rem; }
+.simulateur-titre i { color: var(--cem); }
+.sim-durees { display: flex; flex-wrap: wrap; gap: .35rem; }
+.sim-duree { border: 1px solid var(--app-border); background: #fff; border-radius: 2rem; padding: .15rem .65rem; font-size: .8rem; color: #374151; }
+.sim-duree:hover { border-color: var(--cem); }
+.sim-duree.actif { background: var(--cem); border-color: var(--cem); color: #fff; }
+.produits-grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; }
+.table-app .badge-soft { white-space: nowrap; }
+.produit-carte {
+    display: flex; flex-direction: column; gap: .6rem; padding: 1.25rem 1.25rem 1.1rem; text-decoration: none; color: inherit;
+    border-top: 4px solid var(--accent); transition: transform .15s ease, box-shadow .15s ease;
+}
+.produit-carte:hover { transform: translateY(-3px); box-shadow: 0 12px 28px rgba(16, 24, 40, .12); color: inherit; }
+.produit-entete { display: flex; align-items: center; gap: .75rem; }
+.produit-icone {
+    flex: 0 0 42px; width: 42px; height: 42px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center;
+    color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, #fff); font-size: 1.1rem;
+}
+.produit-nom { font-size: 1.15rem; font-weight: 800; line-height: 1.2; margin-bottom: .15rem; }
+.produit-taux { font-size: 1.9rem; font-weight: 800; color: var(--accent); line-height: 1.1; }
+.produit-taux small { font-size: .8rem; font-weight: 600; color: var(--app-muted); }
+.produit-description { font-size: .87rem; color: #4b5563; margin: 0; }
+.produit-simulation { border-radius: .6rem; background: #f8f9fa; padding: .6rem .75rem; font-size: .85rem; margin-top: auto; }
+.produit-simulation > div { display: flex; justify-content: space-between; gap: .5rem; padding: .12rem 0; }
+.produit-simulation span:first-child { color: var(--app-muted); }
+.produit-mensualite strong { color: var(--accent); font-size: 1.15rem; }
+.produit-choisir { font-weight: 700; color: var(--accent); font-size: .9rem; }
+.produit-carte:hover .produit-choisir i { transform: translateX(3px); }
+.produit-choisir i { transition: transform .15s ease; }
 .echeancier-table td, .echeancier-table th { white-space: nowrap; }
 .echeancier-table tr.payee td { color: #6b7280; }
 .echeancier-table tr.retard td { background: #fff5f5; }
@@ -558,3 +583,10 @@ tr.relance-faite td { background: #f6fbf8; }
     .print-only { display: block !important; }
 }
 .print-only { display: none; }
+
+/* Cartes produits : robustes en 5 colonnes */
+.produit-nom { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 1.08rem; }
+.produit-entete .badge-soft { white-space: nowrap; }
+.produit-taux { font-size: 1.7rem; }
+.produit-simulation .produit-mensualite { flex-direction: column; gap: 0; padding-bottom: .35rem; margin-bottom: .2rem; border-bottom: 1px solid var(--app-border); }
+.produit-simulation .produit-mensualite strong { font-size: 1.35rem; line-height: 1.2; }
