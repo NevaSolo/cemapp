@@ -1,6 +1,8 @@
 @php
     $edition = $client->exists;
-    $avecGarantie = strcasecmp((string) $type, 'Avotra') === 0 || $edition;
+    $produit = $produit ?? null;
+    $avecGarantie = $produit?->garantie || ($edition && ($client->garantie || $client->etat || $client->detail));
+    $produits = \App\Models\ProduitCredit::actifs()->get();
     // En édition : "Montant accordé" et "Mensualité" sont les valeurs d'origine du crédit
     $valeur = fn ($champ, $defaut = null) => old($champ, $edition
         ? match ($champ) {
@@ -13,7 +15,7 @@
 @endphp
 @extends('layouts.cem')
 
-@section('title', $edition ? 'Modifier le client' : 'Nouveau client ' . $type)
+@section('title', $edition ? 'Modifier le client' : 'Nouveau crédit ' . $produit?->nom)
 @section('subtitle', $edition ? $client->nom_prenom_titulaire . ' · ' . $client->id_client : 'Les champs marqués * sont obligatoires')
 
 @section('actions')
@@ -181,23 +183,53 @@
                     <h2 class="form-section-title">Conditions du crédit</h2>
                     <div class="row g-3">
                         @if ($edition)
-                            @include('client.partials.select', ['name' => 'credit', 'label' => 'Type de crédit', 'req' => true, 'col' => 'col-12',
-                                'options' => ['Safidy' => 'Safidy', 'Avotra' => 'Avotra'] + [$client->credit => $client->credit]])
+                            <div class="col-12">
+                                <label for="credit" class="form-label">Produit de crédit <span class="req">*</span></label>
+                                <select name="credit" id="credit" class="form-select @error('credit') is-invalid @enderror" data-produit>
+                                    @php $creditActuel = old('credit', $client->credit); @endphp
+                                    @foreach ($produits as $p)
+                                        <option value="{{ $p->nom }}" data-taux="{{ $p->taux_annuel }}" @selected(strcasecmp($creditActuel, $p->nom) === 0)>{{ $p->nom }} · {{ $p->tauxTexte() }}</option>
+                                    @endforeach
+                                    @unless ($produits->contains(fn ($p) => strcasecmp($p->nom, $client->credit) === 0))
+                                        <option value="{{ $client->credit }}" selected>{{ $client->credit }}</option>
+                                    @endunless
+                                </select>
+                                @error('credit')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            </div>
                         @else
-                            <input type="hidden" name="credit" value="{{ $type }}">
+                            <input type="hidden" name="credit" value="{{ $produit?->nom }}">
+                            <div class="col-12">
+                                <div class="produit-rappel">
+                                    <span class="fw-bold">{{ $produit?->nom }}</span>
+                                    <span class="badge-soft red">{{ $produit?->tauxTexte() }} / an</span>
+                                </div>
+                            </div>
                         @endif
                         @include('client.partials.input', ['name' => 'montant_demande', 'label' => 'Montant demandé (Ar)', 'req' => true, 'col' => 'col-12', 'inputType' => 'number', 'step' => '0.01'])
                         @include('client.partials.input', ['name' => 'montant_accorde', 'label' => 'Montant accordé (Ar)', 'req' => true, 'col' => 'col-12', 'inputType' => 'number', 'step' => '0.01'])
                         @include('client.partials.input', ['name' => 'duree', 'label' => 'Durée (mois)', 'req' => true, 'col' => 'col-6', 'inputType' => 'number', 'step' => '1'])
                         @include('client.partials.input', ['name' => 'penalisation', 'label' => 'Pénalité / jour (%)', 'req' => true, 'col' => 'col-6', 'inputType' => 'number', 'step' => '0.001'])
                         <div class="col-12">
-                            <label for="mensualite" class="form-label">Mensualité (Ar) <span class="req">*</span></label>
-                            <div class="input-group has-validation">
-                                <input type="number" step="0.01" min="0" name="mensualite" id="mensualite" value="{{ $valeur('mensualite') }}"
-                                       class="form-control @error('mensualite') is-invalid @enderror">
-                                <button class="btn btn-outline-secondary" type="button" data-calc-mensualite title="Montant accordé ÷ durée">Calculer</button>
-                                @error('mensualite')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            <label for="taux_interet" class="form-label">Taux d'intérêt annuel (%) @unless ($edition)<span class="req">*</span>@endunless</label>
+                            <input type="number" step="0.01" min="0" max="100" name="taux_interet" id="taux_interet" value="{{ $valeur('taux_interet', $produit?->taux_annuel) }}"
+                                   class="form-control @error('taux_interet') is-invalid @enderror" data-taux>
+                            @error('taux_interet')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                            <div class="form-text">Taux du produit, intérêts fixes sur le capital accordé.@if ($edition && $client->taux_interet === null) Ancien crédit sans taux : laissez vide pour garder la mensualité saisie.@endif</div>
+                        </div>
+
+                        {{-- Calcul : intérêts, total, mensualité --}}
+                        <div class="col-12">
+                            <div class="calcul-credit" data-calcul-credit>
+                                <div><span>Intérêts</span><strong data-sortie="interets">—</strong></div>
+                                <div><span>Total à rembourser</span><strong data-sortie="total">—</strong></div>
+                                <div class="calcul-mensualite"><span>Mensualité</span><strong data-sortie="mensualite">—</strong></div>
                             </div>
+                        </div>
+                        <div class="col-12 @if (! ($edition && $client->taux_interet === null && old('taux_interet') === null)) d-none @endif" data-mensualite-manuelle>
+                            <label for="mensualite" class="form-label">Mensualité saisie (Ar) <span class="req">*</span></label>
+                            <input type="number" step="0.01" min="0" name="mensualite" id="mensualite" value="{{ $valeur('mensualite') }}"
+                                   class="form-control @error('mensualite') is-invalid @enderror">
+                            @error('mensualite')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         </div>
                         @include('client.partials.input', ['name' => 'date_debut_echeance', 'label' => 'Début d\'échéance', 'req' => true, 'col' => 'col-12', 'inputType' => 'date'])
                         <div class="col-12">

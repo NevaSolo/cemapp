@@ -54,18 +54,38 @@
     });
 
     // ---------- Mensualité suggérée : montant accordé / durée ----------
-    document.querySelectorAll('[data-calc-mensualite]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-            var form = btn.closest('form');
-            var montant = parseFloat(form.querySelector('[name="montant_accorde"]').value.replace(',', '.'));
-            var duree = parseInt(form.querySelector('[name="duree"]').value, 10);
-            if (montant > 0 && duree > 0) {
-                form.querySelector('[name="mensualite"]').value = (Math.ceil(montant / duree * 100) / 100).toFixed(2);
-            }
-        });
+    // ---------- Calcul du crédit (méthode CEM : intérêts fixes sur le capital) ----------
+    document.querySelectorAll('[data-calcul-credit]').forEach(function (bloc) {
+        var form = bloc.closest('form');
+        var champ = function (n) { return form.querySelector('[name="' + n + '"]'); };
+        var taux = champ('taux_interet'), montant = champ('montant_accorde'), duree = champ('duree');
+        var manuelle = form.querySelector('[data-mensualite-manuelle]');
+        var produit = form.querySelector('[data-produit]');
+        var ar = function (v) { return Math.round(v).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ') + ' Ar'; };
+        var sortie = function (n, v) { bloc.querySelector('[data-sortie="' + n + '"]').textContent = v; };
+
+        var maj = function () {
+            var t = parseFloat(taux.value), c = parseFloat(montant.value), d = parseInt(duree.value, 10);
+            var avecTaux = taux.value !== '' && !isNaN(t);
+            if (manuelle) manuelle.classList.toggle('d-none', avecTaux);
+            bloc.classList.toggle('d-none', !avecTaux);
+            if (!avecTaux || !(c > 0) || !(d > 0)) { sortie('interets', '—'); sortie('total', '—'); sortie('mensualite', '—'); return; }
+            var interets = Math.round(c * t / 100 * d / 12);
+            var total = c + interets;
+            sortie('interets', ar(interets) + ' (' + d + ' mois à ' + t.toFixed(2).replace('.', ',') + ' %)');
+            sortie('total', ar(total));
+            sortie('mensualite', ar(Math.ceil(Math.round(total / d * 1e6) / 1e6)));
+        };
+        [taux, montant, duree].forEach(function (el) { el.addEventListener('input', maj); });
+        if (produit) {
+            produit.addEventListener('change', function () {
+                var o = produit.options[produit.selectedIndex];
+                if (o && o.dataset.taux) { taux.value = o.dataset.taux; maj(); }
+            });
+        }
+        maj();
     });
 
-    // ---------- Aperçu de la date de fin d'échéance ----------
     document.querySelectorAll('[data-date-fin]').forEach(function (out) {
         var form = out.closest('form');
         var debut = form.querySelector('[name="date_debut_echeance"]');

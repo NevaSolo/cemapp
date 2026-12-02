@@ -12,7 +12,7 @@ class Client extends Model
         'id_client', 'numero_compte', 'idp', 'date_debut_echeance',
         'nom_prenom_titulaire', 'adresse_titulaire', 'telephone', 'date_naissance', 'credit',
         'nom_prenom_caution', 'adresse_caution', 'telephone_caution',
-        'montant_demande', 'montant_accorde', 'montant', 'mensualite', 'mois', 'date_fin_echeance',
+        'montant_demande', 'montant_accorde', 'montant', 'taux_interet', 'interets', 'mensualite', 'mois', 'date_fin_echeance',
         'duree', 'etat', 'garantie', 'detail', 'profession', 'statut', 'entreprise', 'anciennete', 'encours', 'lien', 'penalisation', 'derniere_penalisation',
     ];
 

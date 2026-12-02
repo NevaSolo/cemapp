@@ -31,6 +31,7 @@ class JournalAction extends Model
         'credit.anticipation' => ['Anticipation', 'fa-forward', 'blue'],
         'credit.penalites' => ['Pénalités', 'fa-gavel', 'amber'],
         'recouvrement.relance' => ['Relance client', 'fa-phone', 'blue'],
+        'produit.modification' => ['Taux / produit modifié', 'fa-percent', 'amber'],
         'ancien.ajout' => ['Historique client ajouté', 'fa-plus', 'green'],
         'ancien.modification' => ['Historique client modifié', 'fa-edit', 'blue'],
         'ancien.suppression' => ['Historique client supprimé', 'fa-trash-alt', 'red'],
@@ -49,6 +50,7 @@ class JournalAction extends Model
         'recouvrement' => ['Recouvrement', ['recouvrement.relance']],
         'historique' => ['Historique clients et fin de terme', ['ancien.ajout', 'ancien.modification', 'ancien.suppression', 'fin_terme.suppression']],
         'comptes' => ['Comptes utilisateurs', ['utilisateur.creation', 'utilisateur.role', 'utilisateur.motdepasse', 'utilisateur.suppression']],
+        'produits' => ['Produits et taux', ['produit.modification']],
     ];
 
     public function user()

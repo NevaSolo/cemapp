@@ -3,6 +3,7 @@
 use App\Http\Controllers\ClientController;
 use App\Http\Controllers\FichierClientController;
 use App\Http\Controllers\JournalController;
+use App\Http\Controllers\ProduitCreditController;
 use App\Http\Controllers\RelanceController;
 use App\Http\Controllers\StatistiqueController;
 use App\Http\Controllers\UtilisateurController;
@@ -35,7 +36,9 @@ Route::middleware([
     Route::get('/client/filtrage', [ClientController::class, 'filtrage'])->name('client.filtrage');
 
     // Nouveau client
-    Route::view('/client/register', 'client.register')->name('registerr');
+    Route::get('/client/register', [ClientController::class, 'choixProduit'])->name('registerr');
+    Route::get('/client/nouveau/{produit}', [ClientController::class, 'nouveau'])->name('client.nouveau');
+    Route::get('/clients/{id}/echeancier', [ClientController::class, 'echeancier'])->name('client.echeancier');
     Route::get('/client/choixSafidy', [ClientController::class, 'choiseSafidy'])->name('client.choixSafidy');
     Route::get('/client/choixAvotra', [ClientController::class, 'choiseAvotra'])->name('client.choixAvotra');
     Route::post('/client/register', [ClientController::class, 'addClient'])->name('client.add');
@@ -87,6 +90,12 @@ Route::middleware([
         Route::post('/{user}/admin', [UtilisateurController::class, 'basculerAdmin'])->name('admin');
         Route::post('/{user}/mot-de-passe', [UtilisateurController::class, 'reinitialiserMotDePasse'])->name('motdepasse');
         Route::delete('/{user}', [UtilisateurController::class, 'destroy'])->name('destroy');
+    });
+
+    // Produits de crédit et taux (administrateurs uniquement)
+    Route::middleware('admin')->group(function () {
+        Route::get('/produits', [ProduitCreditController::class, 'index'])->name('produits.index');
+        Route::put('/produits/{produit}', [ProduitCreditController::class, 'update'])->name('produits.update');
     });
 
     // Historique des actions (administrateurs uniquement, lecture seule)

@@ -532,3 +532,29 @@ tr.relance-faite td { background: #f6fbf8; }
 .resume-chiffres b { color: var(--cem); }
 
 .relance-table td, .relance-table th { padding-left: .6rem; padding-right: .6rem; }
+
+
+/* ---------- Produits de crédit et intérêts ---------- */
+.produit-rappel { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .6rem .8rem; border-radius: .6rem; background: var(--cem-soft); }
+.calcul-credit { border: 1px solid var(--app-border); border-radius: .65rem; overflow: hidden; }
+.calcul-credit > div { display: flex; justify-content: space-between; gap: .75rem; padding: .5rem .8rem; font-size: .9rem; }
+.calcul-credit > div + div { border-top: 1px solid var(--app-border); }
+.calcul-credit span { color: var(--app-muted); }
+.calcul-credit strong { text-align: right; }
+.calcul-mensualite { background: #f8f9fa; }
+.calcul-mensualite strong { color: var(--cem); font-size: 1.1rem; }
+.produit-carte { display: flex; flex-direction: column; gap: .35rem; padding: 1.4rem; height: 100%; text-decoration: none; color: inherit; }
+.produit-carte:hover { border-color: var(--cem); box-shadow: 0 8px 22px rgba(229, 0, 6, .12); color: inherit; }
+.produit-nom { font-size: 1.25rem; font-weight: 800; }
+.produit-taux { font-size: 2rem; font-weight: 800; color: var(--cem); line-height: 1.1; }
+.produit-taux small { font-size: .85rem; font-weight: 600; color: var(--app-muted); }
+.echeancier-table td, .echeancier-table th { white-space: nowrap; }
+.echeancier-table tr.payee td { color: #6b7280; }
+.echeancier-table tr.retard td { background: #fff5f5; }
+@media print {
+    .app-sidebar, .app-topbar .btn, .app-topbar .dropdown, .no-print, #flash { display: none !important; }
+    .app-main { margin: 0 !important; }
+    .card { box-shadow: none !important; border: 0 !important; }
+    .print-only { display: block !important; }
+}
+.print-only { display: none; }

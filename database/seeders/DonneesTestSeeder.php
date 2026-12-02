@@ -54,6 +54,9 @@ class DonneesTestSeeder extends Seeder
 
     private int $seq = 0;
 
+    /** Taux annuels des produits CEM (identiques à la table produits_credit). */
+    private const TAUX = ['Safidy' => 22.20, 'Avotra Ainga' => 26.40, 'Mihary' => 24.00, 'Roso' => 21.60, 'Amboara' => 20.40];
+
     public function run(CreditService $credits): void
     {
         mt_srand(2026);
@@ -70,6 +73,7 @@ class DonneesTestSeeder extends Seeder
                 $data = $this->fiche($debut, $duree);
                 $data['date_fin_echeance'] = CreditService::dateFinEcheance($debut, $duree);
                 $data['montant'] = $data['montant_accorde'];
+                $data['montant_accorde'] = $data['montant'] + $data['interets'];
                 $data['mois'] = $data['mensualite'];
                 $data['penalisation'] = $this->pick([0.5, 1, 1, 1.5, 2]);
 
@@ -78,7 +82,7 @@ class DonneesTestSeeder extends Seeder
 
                 AncienClient::create(array_merge(
                     collect($data)->except(['mois'])->all(),
-                    ['observation' => 'En cours']
+                    ['montant_accorde' => $data['montant'], 'observation' => 'En cours']
                 ));
 
                 // Paiement des échéances passées ; ~18 % des clients ont 1 à 3 mois de retard
@@ -145,11 +149,14 @@ class DonneesTestSeeder extends Seeder
         $this->seq++;
         [$profession, $statut, $entreprise] = $this->pick($this->professions);
         $entrepreneur = $statut === 'entrepreneur';
-        $credit = $entrepreneur ? 'Avotra' : 'Safidy';
+        // Produits CEM : Avotra Ainga pour les entrepreneurs (avec garantie), sinon surtout Safidy
+        $credit = $entrepreneur ? 'Avotra Ainga' : $this->pick(['Safidy', 'Safidy', 'Safidy', 'Safidy', 'Mihary', 'Roso', 'Amboara']);
+        $taux = self::TAUX[$credit];
 
         $demande = mt_rand(5, 120) * 50000;                         // 250 000 à 6 000 000 Ar
         $accorde = (int) round($demande * mt_rand(70, 100) / 100 / 50000) * 50000 ?: 250000;
-        $mensualite = round($accorde * (1 + 0.018 * $duree) / $duree, -2); // intérêt simple ~1,8 %/mois
+        $calcul = CreditService::calculerInterets($accorde, $taux, $duree); // intérêts fixes (méthode CEM)
+        $mensualite = $calcul['mensualite'];
 
         $nom = $this->pick($this->noms) . ' ' . $this->pick($this->prenoms);
 
@@ -169,6 +176,8 @@ class DonneesTestSeeder extends Seeder
             'lien' => $this->pick($this->liens),
             'montant_demande' => $demande,
             'montant_accorde' => $accorde,
+            'taux_interet' => $taux,
+            'interets' => $calcul['interets'],
             'mensualite' => $mensualite,
             'duree' => $duree,
             'profession' => $profession,

@@ -39,7 +39,7 @@ class RecouvrementTest extends TestCase
             'nom_prenom_titulaire' => 'Client ' . $id, 'adresse_titulaire' => 'Lot 1 Isada · 034 11 222 33',
             'credit' => 'Safidy', 'nom_prenom_caution' => 'Caution ' . $id, 'adresse_caution' => 'Lot 2 Anjoma',
             'montant_demande' => 600000, 'montant_accorde' => 600000, 'mensualite' => 50000, 'duree' => 12,
-            'date_debut_echeance' => $debut, 'profession' => 'Commerçant', 'anciennete' => '2 ans', 'penalisation' => 1,
+            'date_debut_echeance' => $debut, 'profession' => 'Commerçant', 'anciennete' => '2 ans', 'penalisation' => 1, 'taux_interet' => 0,
         ], $plus))->assertSessionHasNoErrors();
 
         return Client::where('id_client', $id)->firstOrFail();

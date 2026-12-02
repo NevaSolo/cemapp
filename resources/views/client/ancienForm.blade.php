@@ -59,7 +59,7 @@
             <h2 class="form-section-title">Crédit</h2>
             <div class="row g-3">
                 @include('client.partials.select', ['name' => 'credit', 'label' => 'Type de crédit', 'req' => true, 'col' => 'col-md-3',
-                    'options' => ['Safidy' => 'Safidy', 'Avotra' => 'Avotra'] + ($ancien->credit ? [$ancien->credit => $ancien->credit] : [])])
+                    'options' => \App\Models\ProduitCredit::actifs()->pluck('nom', 'nom')->all() + ($ancien->credit ? [$ancien->credit => $ancien->credit] : [])])
                 @include('client.partials.input', ['name' => 'montant_demande', 'label' => 'Montant demandé (Ar)', 'inputType' => 'number', 'step' => '0.01', 'col' => 'col-md-3'])
                 @include('client.partials.input', ['name' => 'montant', 'label' => 'Montant accordé (Ar)', 'req' => true, 'inputType' => 'number', 'step' => '0.01', 'col' => 'col-md-3'])
                 @include('client.partials.input', ['name' => 'mensualite', 'label' => 'Mensualité (Ar)', 'req' => true, 'inputType' => 'number', 'step' => '0.01', 'col' => 'col-md-3'])

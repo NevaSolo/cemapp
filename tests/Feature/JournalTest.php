@@ -40,7 +40,7 @@ class JournalTest extends TestCase
             'nom_prenom_titulaire' => 'Randria Hery', 'adresse_titulaire' => 'Fianarantsoa',
             'credit' => 'Safidy', 'nom_prenom_caution' => 'Rabe', 'adresse_caution' => 'Fianarantsoa',
             'montant_demande' => 600000, 'montant_accorde' => 600000, 'mensualite' => 50000, 'duree' => 12,
-            'date_debut_echeance' => '2026-11-27', 'profession' => 'Commerçant', 'anciennete' => '2 ans', 'penalisation' => 1,
+            'date_debut_echeance' => '2026-11-27', 'profession' => 'Commerçant', 'anciennete' => '2 ans', 'penalisation' => 1, 'taux_interet' => 0,
         ], $surcharge);
     }
 

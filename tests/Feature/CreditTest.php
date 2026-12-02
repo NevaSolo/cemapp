@@ -53,7 +53,7 @@ class CreditTest extends TestCase
             'date_debut_echeance' => '2026-11-26',
             'profession' => 'Enseignant',
             'anciennete' => '5 ans',
-            'penalisation' => 1,
+            'penalisation' => 1, 'taux_interet' => 0,
         ], $surcharge);
     }
 
@@ -214,8 +214,8 @@ class CreditTest extends TestCase
         $this->get(route('client.create', ['search' => 'rakoto']))->assertOk()->assertSee('Rakoto Jean')->assertSee('(1)');
         $this->get(route('client.create', ['credit' => 'Avotra']))->assertOk()->assertDontSee('Rakoto Jean');
         $this->get(route('registerr'))->assertOk();
-        $this->get(route('client.choixSafidy'))->assertOk();
-        $this->get(route('client.choixAvotra'))->assertOk()->assertSee('Garantie');
+        $this->get(route('client.nouveau', 'safidy'))->assertOk()->assertDontSee('Détail de la garantie');
+        $this->get(route('client.nouveau', 'avotra-ainga'))->assertOk()->assertSee('Détail de la garantie');
         $this->get(route('client.edit', $client->id))->assertOk()->assertSee('value="C001"', false);
         $this->get(route('client.observation'))->assertOk();
         $this->get(route('client.observation', ['situation' => 'impayer', 'search' => 'C002']))->assertOk();

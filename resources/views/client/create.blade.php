@@ -169,7 +169,7 @@
                                     </div>
                                 </div>
                             </td>
-                            <td><span class="badge-soft {{ strcasecmp($client->credit, 'Safidy') === 0 ? 'red' : 'blue' }}">{{ $client->credit }}</span></td>
+                            <td><span class="badge-soft {{ ['safidy' => 'red', 'avotra ainga' => 'blue', 'mihary' => 'green', 'roso' => 'amber', 'amboara' => 'gray'][mb_strtolower(trim($client->credit))] ?? 'gray' }}">{{ $client->credit }}</span></td>
                             <td class="text-end text-nowrap">
                                 @ar($client->mensualite)
                                 @if ($client->mois && (float) $client->mensualite > (float) $client->mois)
@@ -247,6 +247,11 @@
                                         <dl class="kv">
                                             <dt>Montant demandé</dt><dd>@ar($client->montant_demande)</dd>
                                             <dt>Montant accordé</dt><dd>@ar($client->montant)</dd>
+                                            @if ($client->taux_interet !== null)
+                                                <dt>Taux d'intérêt</dt><dd>{{ number_format((float) $client->taux_interet, 2, ',', ' ') }} % par an</dd>
+                                                <dt>Intérêts</dt><dd>@ar($client->interets)</dd>
+                                                <dt>Total à rembourser</dt><dd class="fw-semibold">@ar((float) $client->montant + (float) $client->interets)</dd>
+                                            @endif
                                             <dt>Mensualité de base</dt><dd>@ar($client->mois ?: $client->mensualite)</dd>
                                             <dt>Début</dt><dd>@datefr($client->date_debut_echeance)</dd>
                                             <dt>Fin</dt><dd>@datefr($client->date_fin_echeance)</dd>
@@ -335,6 +340,7 @@
                                         </div>
                                         <div class="d-flex gap-2">
                                             <a href="{{ route('client.edit', $client->id) }}" class="btn btn-sm btn-light"><i class="fas fa-edit me-1"></i>Modifier</a>
+                                            <a href="{{ route('client.echeancier', $client->id) }}" class="btn btn-sm btn-light"><i class="fas fa-list-ol me-1"></i>Échéancier</a>
                                             <a href="{{ route('client.observation', ['search' => $client->id_client]) }}" class="btn btn-sm btn-light"><i class="fas fa-eye me-1"></i>Observations</a>
                                             <form method="POST" action="{{ route('delete.client', $client->id) }}" class="ms-auto"
                                                   data-confirm="Supprimer définitivement {{ $client->nom_prenom_titulaire }} ainsi que ses échéances et observations ?"

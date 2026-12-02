@@ -22,13 +22,14 @@ class StatistiqueController extends Controller
     {
         $annee = $request->integer('annee') ?: null;
 
+        $noms = \App\Models\ProduitCredit::pluck('nom')->mapWithKeys(fn ($n) => [mb_strtolower($n) => $n])->all();
         $credits = AncienClient::query()
             ->get(['id', 'credit', 'montant', 'date_debut_echeance'])
             ->map(function ($c) {
                 $d = Carbon::parse($c->date_debut_echeance);
                 $c->annee = $d->year;
                 $c->mois_num = $d->month;
-                $c->type = ucfirst(mb_strtolower(trim((string) $c->credit)));
+                $c->type = $noms[mb_strtolower(trim((string) $c->credit))] ?? ucfirst(mb_strtolower(trim((string) $c->credit)));
                 return $c;
             });
 

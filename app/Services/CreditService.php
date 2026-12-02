@@ -45,6 +45,78 @@ class CreditService
         }
     }
 
+    /**
+     * Méthode CEM : intérêts fixes sur le capital de départ.
+     *   intérêts = capital × taux annuel × durée / 12, arrondis à l'ariary
+     *   mensualité = (capital + intérêts) / durée, arrondie à l'ariary supérieur
+     */
+    public static function calculerInterets(float $capital, float $tauxAnnuel, int $duree): array
+    {
+        $duree = max(1, $duree);
+        $interets = round($capital * $tauxAnnuel / 100 * $duree / 12);
+        $total = $capital + $interets;
+
+        return [
+            'interets' => $interets,
+            'total' => $total,
+            'mensualite' => ceil(round($total / $duree, 6)),
+        ];
+    }
+
+    /**
+     * Tableau des échéances du crédit (capital, intérêts, mensualité, statut), sans les pénalités.
+     * Les paiements réglant toujours l'échéance la plus ancienne, les N premières sont payées.
+     */
+    public function tableau(Client $client): array
+    {
+        $duree = max(1, (int) $client->duree);
+        $capital = (float) $client->montant;
+        $interets = (float) $client->interets;
+        $avecInterets = $client->taux_interet !== null;
+        $base = (float) ($client->mois ?: $client->mensualite);
+        $restantes = $client->dates()->where('situation', self::SITUATION_A_PAYER)->count();
+        $anticipe = $this->estAnticipe($client);
+        // Après une anticipation, il ne reste plus de dates : on compte alors les mensualités réellement payées
+        $payees = $anticipe
+            ? min($duree, $client->observations()->where('situation', self::OBS_PAYE)->count())
+            : $duree - $restantes;
+        $debut = Carbon::parse($client->date_debut_echeance);
+        $aujourdhui = Carbon::today();
+
+        $lignes = [];
+        $cumulCapital = $cumulInterets = 0.0;
+        $interetMois = round($interets / $duree);
+        for ($i = 1; $i <= $duree; $i++) {
+            $date = $debut->copy()->addMonthsNoOverflow($i);
+            if ($avecInterets) {
+                $partInterets = $i < $duree ? $interetMois : $interets - $cumulInterets;
+                $partCapital = $i < $duree ? $base - $interetMois : $capital - $cumulCapital;
+                $cumulInterets += $partInterets;
+                $cumulCapital += $partCapital;
+            } else {
+                $partInterets = $partCapital = null;
+            }
+            $statut = match (true) {
+                $i <= $payees => 'payee',
+                $anticipe => 'anticipe',
+                $date->lt($aujourdhui) => 'retard',
+                default => 'a_payer',
+            };
+
+            $lignes[] = [
+                'numero' => $i,
+                'date' => $date,
+                'capital' => $partCapital,
+                'interets' => $partInterets,
+                'mensualite' => $avecInterets ? $partCapital + $partInterets : $base,
+                'capital_restant' => $avecInterets ? max(0, $capital - $cumulCapital) : null,
+                'statut' => $statut,
+            ];
+        }
+
+        return $lignes;
+    }
+
     public static function dateFinEcheance($dateDebut, $duree): string
     {
         return Carbon::parse($dateDebut)->addMonthsNoOverflow((int) $duree)->toDateString();
@@ -244,7 +316,7 @@ class CreditService
                 $client->only([
                     'id_client', 'numero_compte', 'idp', 'date_debut_echeance', 'nom_prenom_titulaire',
                     'adresse_titulaire', 'date_naissance', 'credit', 'nom_prenom_caution', 'adresse_caution',
-                    'montant_demande', 'montant', 'date_fin_echeance', 'duree', 'etat', 'garantie', 'detail',
+                    'montant_demande', 'montant', 'taux_interet', 'interets', 'date_fin_echeance', 'duree', 'etat', 'garantie', 'detail',
                     'profession', 'statut', 'entreprise', 'anciennete', 'encours', 'lien', 'penalisation',
                 ]),
                 [

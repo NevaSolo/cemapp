@@ -6,6 +6,7 @@ use App\Models\AncienClient;
 use App\Models\Client;
 use App\Models\Date;
 use App\Models\Observation;
+use App\Models\ProduitCredit;
 use App\Services\CreditService;
 use App\Services\FichiersClient;
 use App\Services\Journal;
@@ -88,23 +89,55 @@ class ClientController extends Controller
         return redirect()->route('client.create', $request->only('search', 'credit'));
     }
 
+    /** Choix du produit de crédit (Safidy, Avotra Ainga, Mihary, Roso, Amboara). */
+    public function choixProduit()
+    {
+        return view('client.register', ['produits' => ProduitCredit::actifs()->get()]);
+    }
+
+    public function nouveau(ProduitCredit $produit)
+    {
+        abort_unless($produit->actif, 404);
+
+        return view('client.form', [
+            'client' => new Client(['credit' => $produit->nom, 'taux_interet' => $produit->taux_annuel]),
+            'produit' => $produit,
+        ]);
+    }
+
+    /** Anciennes adresses. */
     public function choiseSafidy()
     {
-        return view('client.form', ['client' => new Client(['credit' => 'Safidy']), 'type' => 'Safidy']);
+        return redirect()->route('client.nouveau', 'safidy');
     }
 
     public function choiseAvotra()
     {
-        return view('client.form', ['client' => new Client(['credit' => 'Avotra']), 'type' => 'Avotra']);
+        return redirect()->route('client.nouveau', 'avotra-ainga');
+    }
+
+    /** Tableau des échéances d'un client (imprimable). */
+    public function echeancier($id)
+    {
+        $client = Client::findOrFail($id);
+
+        return view('client.echeancier', [
+            'client' => $client,
+            'lignes' => $this->credits->tableau($client),
+            'anticipe' => $this->credits->estAnticipe($client),
+        ]);
     }
 
     public function addClient(Request $request)
     {
         $data = $this->avecTelephones($request->validate($this->regles(nouveau: true), $this->messages(), $this->attributs()));
 
+        $data = $this->avecInterets($data);
+
         $client = DB::transaction(function () use ($data, $request) {
             $data['date_fin_echeance'] = CreditService::dateFinEcheance($data['date_debut_echeance'], $data['duree']);
-            $data['montant'] = $data['montant_accorde'];   // montant accordé d'origine
+            $data['montant'] = $data['montant_accorde'];   // capital accordé
+            $data['montant_accorde'] = $data['montant'] + (float) ($data['interets'] ?? 0); // reste à payer = capital + intérêts
             $data['mois'] = $data['mensualite'];           // mensualité de base (sans pénalité)
 
             $client = Client::create($data);
@@ -115,14 +148,16 @@ class ClientController extends Controller
             AncienClient::create(array_merge($client->only([
                 'id_client', 'numero_compte', 'idp', 'date_debut_echeance', 'nom_prenom_titulaire',
                 'adresse_titulaire', 'date_naissance', 'credit', 'nom_prenom_caution', 'adresse_caution', 'lien',
-                'montant_demande', 'montant_accorde', 'montant', 'mensualite', 'date_fin_echeance', 'duree', 'etat',
+                'montant_demande', 'montant', 'taux_interet', 'interets', 'mensualite', 'date_fin_echeance', 'duree', 'etat',
                 'garantie', 'detail', 'profession', 'statut', 'entreprise', 'anciennete', 'encours', 'penalisation',
-            ]), ['observation' => 'En cours']));
+            ]), ['montant_accorde' => $client->montant, 'observation' => 'En cours']));
 
             Journal::enregistrer('client.ajout', sprintf(
-                'Ajout du client %s (%s) : crédit %s de %s Ar sur %d mois.',
+                'Ajout du client %s (%s) : crédit %s de %s Ar sur %d mois%s, mensualité %s Ar.',
                 $client->nom_prenom_titulaire, $client->id_client, $client->credit,
-                number_format((float) $client->montant, 0, ',', ' '), $client->duree
+                number_format((float) $client->montant, 0, ',', ' '), $client->duree,
+                $client->taux_interet !== null ? ' à ' . number_format((float) $client->taux_interet, 2, ',', ' ') . ' %' : '',
+                number_format((float) $client->mois, 0, ',', ' ')
             ), $client, array_filter(['fichiers' => $fichiers]));
 
             return $client;
@@ -136,13 +171,13 @@ class ClientController extends Controller
     {
         $client = Client::findOrFail($id);
 
-        return view('client.form', ['client' => $client, 'type' => $client->credit]);
+        return view('client.form', ['client' => $client, 'produit' => ProduitCredit::parNom($client->credit)]);
     }
 
     public function modifier(Request $request, $id)
     {
         $client = Client::findOrFail($id);
-        $data = $this->avecTelephones($request->validate($this->regles(nouveau: false, ignorerId: $client->id), $this->messages(), $this->attributs()));
+        $data = $this->avecInterets($this->avecTelephones($request->validate($this->regles(nouveau: false, ignorerId: $client->id), $this->messages(), $this->attributs())));
 
         DB::transaction(function () use ($client, $data, $request) {
             $avant = $client->getRawOriginal();
@@ -151,22 +186,23 @@ class ClientController extends Controller
 
             $ancienDebut = Carbon::parse($client->date_debut_echeance)->toDateString();
             $ancienneDuree = (int) $client->duree;
-            $ancienMontant = (float) $client->montant;
+            $ancienTotal = (float) $client->montant + (float) $client->interets;
             $ancienneBase = (float) ($client->mois ?: $client->mensualite);
 
             // Les champs du formulaire "Montant accordé" et "Mensualité" sont les valeurs d'origine :
             // on répercute la différence sur le reste à payer et la mensualité courante (pénalités conservées).
             $nouveauMontant = (float) $data['montant_accorde'];
+            $nouveauTotal = $nouveauMontant + (float) ($data['interets'] ?? 0);
             $nouvelleBase = (float) $data['mensualite'];
             $data['montant'] = $nouveauMontant;
-            $data['montant_accorde'] = max(0, (float) $client->montant_accorde + ($nouveauMontant - $ancienMontant));
+            $data['montant_accorde'] = max(0, (float) $client->montant_accorde + ($nouveauTotal - $ancienTotal));
             $data['mois'] = $nouvelleBase;
             $data['mensualite'] = (float) $client->mensualite + ($nouvelleBase - $ancienneBase);
             $data['date_fin_echeance'] = CreditService::dateFinEcheance($data['date_debut_echeance'], $data['duree']);
 
             $client->update($data);
 
-            $modifs = Journal::differences($avant, $client, ['montant' => 'montant accordé', 'mois' => 'mensualité']
+            $modifs = Journal::differences($avant, $client, ['montant' => 'montant accordé', 'mois' => 'mensualité', 'interets' => 'intérêts']
                 + array_diff_key($this->attributs(), array_flip(['montant_accorde', 'mensualite', 'date_fin_echeance'])));
             if ($modifs || $fichiers) {
                 Journal::enregistrer('client.modification',
@@ -186,7 +222,7 @@ class ClientController extends Controller
             $historique?->update(array_merge($client->only([
                 'id_client', 'numero_compte', 'idp', 'date_debut_echeance', 'nom_prenom_titulaire',
                 'adresse_titulaire', 'date_naissance', 'credit', 'nom_prenom_caution', 'adresse_caution', 'lien',
-                'montant_demande', 'montant', 'date_fin_echeance', 'duree', 'etat', 'garantie', 'detail',
+                'montant_demande', 'montant', 'taux_interet', 'interets', 'date_fin_echeance', 'duree', 'etat', 'garantie', 'detail',
                 'profession', 'statut', 'entreprise', 'anciennete', 'encours', 'penalisation',
             ]), ['montant_accorde' => $client->montant, 'mensualite' => $client->mois]));
         });
@@ -397,7 +433,8 @@ class ClientController extends Controller
             'lien' => 'nullable|string|max:255',
             'montant_demande' => 'required|numeric|min:0',
             'montant_accorde' => 'required|numeric|min:0',
-            'mensualite' => 'required|numeric|min:0',
+            'taux_interet' => [$nouveau ? 'required' : 'nullable', 'numeric', 'min:0', 'max:100'],
+            'mensualite' => 'nullable|required_without:taux_interet|numeric|min:0',
             'duree' => 'required|integer|min:1|max:600',
             'profession' => 'required|string|max:255',
             'entreprise' => 'nullable|string|max:255',
@@ -409,6 +446,21 @@ class ClientController extends Controller
             'etat' => 'nullable|string|max:255',
             'detail' => 'nullable|string|max:255',
         ] + FichiersClient::regles();
+    }
+
+    /** Avec un taux : intérêts et mensualité calculés (méthode CEM) ; sans taux (anciens crédits) : mensualité saisie. */
+    private function avecInterets(array $data): array
+    {
+        if (isset($data['taux_interet']) && $data['taux_interet'] !== '') {
+            $calcul = CreditService::calculerInterets((float) $data['montant_accorde'], (float) $data['taux_interet'], (int) $data['duree']);
+            $data['interets'] = $calcul['interets'];
+            $data['mensualite'] = $calcul['mensualite'];
+        } else {
+            $data['taux_interet'] = null;
+            $data['interets'] = null;
+        }
+
+        return $data;
     }
 
     /** Met les numéros au format « 033 12 345 67 » ; à défaut, reprend celui tapé dans l'adresse. */
@@ -491,6 +543,7 @@ class ClientController extends Controller
             'montant_accorde' => 'montant accordé',
             'montant' => 'montant accordé',
             'mensualite' => 'mensualité',
+            'taux_interet' => 'taux d\'intérêt',
             'duree' => 'durée',
             'profession' => 'profession',
             'anciennete' => 'ancienneté',
